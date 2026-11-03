@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "227701818680",
+    "project_id": "campuswifiheatmap",
+    "storage_bucket": "campuswifiheatmap.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:227701818680:android:85473f446f31bf0b7d6dcd",
+        "android_client_info": {
+          "package_name": "com.whms.whms_mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBGx19al5D95MFayihGFEZ41hXMuGzPQJ0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
