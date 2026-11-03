@@ -43,3 +43,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Project documentation (kept local only)
+/docs/
+
+# Environment variables
+.env
+.env.*
+!.env.example
