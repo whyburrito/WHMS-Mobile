@@ -1,18 +1,20 @@
+import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
+import '../models/campus_room.dart';
 import '../models/wifi_scan_record.dart';
 import '../models/manual_report.dart';
 
 /// SQLite database helper for offline-first telemetry caching and manual reporting.
 ///
 /// Manages local tables for:
-/// - `wifi_scans`: automated telemetry (BSSID, RSSI, timestamps, lat/long, sync flag)
-/// - `manual_reports`: community reports (campus, floor, room, quality rating, notes, sync flag)
+/// - `wifi_scans`: automated telemetry (BSSID, SSID, RSSI, frequency, room, floorPlanId, x, y, timestamp, sync flag)
+/// - `manual_reports`: community reports (campus, floor, room, floorPlanId, x, y, quality rating, notes, sync flag)
 ///
 /// Uses the singleton pattern to ensure a single SQLite connection.
 class LocalDbHelper {
   static const String _databaseName = 'whms_telemetry.db';
-  static const int _databaseVersion = 2;
+  static const int _databaseVersion = 3;
 
   static const String tableWifiScans = 'wifi_scans';
   static const String tableManualReports = 'manual_reports';
@@ -22,6 +24,18 @@ class LocalDbHelper {
   static final LocalDbHelper instance = LocalDbHelper._internal();
 
   static Database? _database;
+
+  final StreamController<void> _dbChangeController =
+      StreamController<void>.broadcast();
+
+  /// Emits whenever local SQLite data changes (insert, sync mark, or purge).
+  Stream<void> get onDatabaseChanged => _dbChangeController.stream;
+
+  void _notifyChange() {
+    if (!_dbChangeController.isClosed) {
+      _dbChangeController.add(null);
+    }
+  }
 
   /// Returns the singleton database instance, creating it on first access.
   Future<Database> get database async {
@@ -47,11 +61,22 @@ class LocalDbHelper {
     await db.execute('''
       CREATE TABLE $tableWifiScans (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        record_id TEXT NOT NULL,
         bssid TEXT NOT NULL,
+        ssid TEXT NOT NULL DEFAULT '<hidden>',
         rssi INTEGER NOT NULL,
+        frequency INTEGER NOT NULL DEFAULT 0,
         timestamp INTEGER NOT NULL,
-        latitude REAL NOT NULL,
-        longitude REAL NOT NULL,
+        campus TEXT NOT NULL DEFAULT 'CIIT Main Campus',
+        floor TEXT NOT NULL DEFAULT '5th Floor',
+        room TEXT NOT NULL DEFAULT 'Room 501',
+        floor_plan_id TEXT NOT NULL DEFAULT 'campus-building-fl5',
+        x REAL NOT NULL DEFAULT 190.0,
+        y REAL NOT NULL DEFAULT 150.0,
+        latitude REAL NOT NULL DEFAULT 150.0,
+        longitude REAL NOT NULL DEFAULT 190.0,
+        session_id TEXT NOT NULL DEFAULT 'session',
+        user_id TEXT NOT NULL DEFAULT 'anonymous',
         is_synced INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -64,16 +89,25 @@ class LocalDbHelper {
       CREATE INDEX idx_wifi_scans_timestamp ON $tableWifiScans (timestamp)
     ''');
 
+    await db.execute('''
+      CREATE INDEX idx_wifi_scans_room ON $tableWifiScans (floor, room)
+    ''');
+
     // 2. Manual community reports table (SRS §3.1.2)
     await db.execute('''
       CREATE TABLE $tableManualReports (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        record_id TEXT NOT NULL,
         campus TEXT NOT NULL,
         floor TEXT NOT NULL,
         room TEXT NOT NULL,
+        floor_plan_id TEXT NOT NULL DEFAULT 'campus-building-fl5',
+        x REAL NOT NULL DEFAULT 190.0,
+        y REAL NOT NULL DEFAULT 150.0,
         signal_quality TEXT NOT NULL,
         notes TEXT,
         timestamp INTEGER NOT NULL,
+        user_id TEXT NOT NULL DEFAULT 'anonymous',
         is_synced INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -85,20 +119,28 @@ class LocalDbHelper {
     await db.execute('''
       CREATE INDEX idx_manual_reports_timestamp ON $tableManualReports (timestamp)
     ''');
+
+    await db.execute('''
+      CREATE INDEX idx_manual_reports_room ON $tableManualReports (floor, room)
+    ''');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
-      // Add manual_reports table if upgrading from version 1
       await db.execute('''
         CREATE TABLE IF NOT EXISTS $tableManualReports (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
+          record_id TEXT NOT NULL DEFAULT '',
           campus TEXT NOT NULL,
           floor TEXT NOT NULL,
           room TEXT NOT NULL,
+          floor_plan_id TEXT NOT NULL DEFAULT 'campus-building-fl5',
+          x REAL NOT NULL DEFAULT 190.0,
+          y REAL NOT NULL DEFAULT 150.0,
           signal_quality TEXT NOT NULL,
           notes TEXT,
           timestamp INTEGER NOT NULL,
+          user_id TEXT NOT NULL DEFAULT 'anonymous',
           is_synced INTEGER NOT NULL DEFAULT 0
         )
       ''');
@@ -111,6 +153,121 @@ class LocalDbHelper {
         CREATE INDEX IF NOT EXISTS idx_manual_reports_timestamp ON $tableManualReports (timestamp)
       ''');
     }
+
+    if (oldVersion < 3) {
+      // Safely add v3 columns to wifi_scans
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'record_id',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'ssid',
+        "TEXT NOT NULL DEFAULT '<hidden>'",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'frequency',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'campus',
+        "TEXT NOT NULL DEFAULT 'CIIT Main Campus'",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'floor',
+        "TEXT NOT NULL DEFAULT '5th Floor'",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'room',
+        "TEXT NOT NULL DEFAULT 'Room 501'",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'floor_plan_id',
+        "TEXT NOT NULL DEFAULT 'campus-building-fl5'",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'x',
+        'REAL NOT NULL DEFAULT 190.0',
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'y',
+        'REAL NOT NULL DEFAULT 150.0',
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'session_id',
+        "TEXT NOT NULL DEFAULT 'session'",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'user_id',
+        "TEXT NOT NULL DEFAULT 'anonymous'",
+      );
+
+      // Safely add v3 columns to manual_reports
+      await _addColumnIfMissing(
+        db,
+        tableManualReports,
+        'record_id',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableManualReports,
+        'floor_plan_id',
+        "TEXT NOT NULL DEFAULT 'campus-building-fl5'",
+      );
+      await _addColumnIfMissing(
+        db,
+        tableManualReports,
+        'x',
+        'REAL NOT NULL DEFAULT 190.0',
+      );
+      await _addColumnIfMissing(
+        db,
+        tableManualReports,
+        'y',
+        'REAL NOT NULL DEFAULT 150.0',
+      );
+      await _addColumnIfMissing(
+        db,
+        tableManualReports,
+        'user_id',
+        "TEXT NOT NULL DEFAULT 'anonymous'",
+      );
+    }
+  }
+
+  Future<void> _addColumnIfMissing(
+    Database db,
+    String table,
+    String columnName,
+    String columnDef,
+  ) async {
+    try {
+      await db.execute('ALTER TABLE $table ADD COLUMN $columnName $columnDef');
+    } catch (_) {
+      // Column already exists; ignore.
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -120,7 +277,9 @@ class LocalDbHelper {
   /// Insert a new telemetry scan record. Returns the auto-generated row ID.
   Future<int> insertScanRecord(WifiScanRecord record) async {
     final db = await database;
-    return await db.insert(tableWifiScans, record.toMap());
+    final id = await db.insert(tableWifiScans, record.toMap());
+    _notifyChange();
+    return id;
   }
 
   /// Insert multiple scan records within a single transaction.
@@ -134,6 +293,7 @@ class LocalDbHelper {
       }
       await batch.commit(noResult: true);
     });
+    _notifyChange();
   }
 
   /// Retrieve telemetry records that have not yet been synced to Firestore.
@@ -165,6 +325,7 @@ class LocalDbHelper {
       }
       await batch.commit(noResult: true);
     });
+    _notifyChange();
   }
 
   /// Total count of un-synced telemetry records.
@@ -176,21 +337,56 @@ class LocalDbHelper {
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
-  /// Retrieve all telemetry records.
-  Future<List<WifiScanRecord>> getAllRecords() async {
+  /// Total count of all cached telemetry records.
+  Future<int> getTotalTelemetryCount() async {
     final db = await database;
-    final maps = await db.query(tableWifiScans, orderBy: 'timestamp DESC');
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM $tableWifiScans',
+    );
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  /// Retrieve all telemetry records.
+  Future<List<WifiScanRecord>> getAllRecords({int limit = 500}) async {
+    final db = await database;
+    final maps = await db.query(
+      tableWifiScans,
+      orderBy: 'timestamp DESC',
+      limit: limit,
+    );
     return maps.map((map) => WifiScanRecord.fromMap(map)).toList();
   }
 
-  /// Delete synced telemetry records older than [cutoff] to reclaim storage.
+  /// Retrieve telemetry records for a specific floor.
+  Future<List<WifiScanRecord>> getRecordsForFloor(String floor) async {
+    final db = await database;
+    final maps = await db.query(
+      tableWifiScans,
+      where: 'floor = ?',
+      whereArgs: [floor],
+      orderBy: 'timestamp DESC',
+    );
+    return maps.map((map) => WifiScanRecord.fromMap(map)).toList();
+  }
+
+  /// Delete synced telemetry and manual report records older than [cutoff].
   Future<int> purgeSyncedRecords(DateTime cutoff) async {
     final db = await database;
-    return await db.delete(
+    final cutoffMs = cutoff.millisecondsSinceEpoch;
+    final deletedScans = await db.delete(
       tableWifiScans,
       where: 'is_synced = 1 AND timestamp < ?',
-      whereArgs: [cutoff.millisecondsSinceEpoch],
+      whereArgs: [cutoffMs],
     );
+    final deletedReports = await db.delete(
+      tableManualReports,
+      where: 'is_synced = 1 AND timestamp < ?',
+      whereArgs: [cutoffMs],
+    );
+    if (deletedScans > 0 || deletedReports > 0) {
+      _notifyChange();
+    }
+    return deletedScans + deletedReports;
   }
 
   // ---------------------------------------------------------------------------
@@ -200,7 +396,9 @@ class LocalDbHelper {
   /// Insert a manual report. Returns the generated row ID.
   Future<int> insertManualReport(ManualReport report) async {
     final db = await database;
-    return await db.insert(tableManualReports, report.toMap());
+    final id = await db.insert(tableManualReports, report.toMap());
+    _notifyChange();
+    return id;
   }
 
   /// Retrieve manual reports awaiting sync.
@@ -232,6 +430,7 @@ class LocalDbHelper {
       }
       await batch.commit(noResult: true);
     });
+    _notifyChange();
   }
 
   /// Return count of un-synced manual reports.
@@ -243,10 +442,35 @@ class LocalDbHelper {
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
-  /// Retrieve all manual reports (for display or export).
-  Future<List<ManualReport>> getAllManualReports() async {
+  /// Total count of all cached manual reports.
+  Future<int> getTotalManualReportsCount() async {
     final db = await database;
-    final maps = await db.query(tableManualReports, orderBy: 'timestamp DESC');
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM $tableManualReports',
+    );
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  /// Retrieve all manual reports (for display or export).
+  Future<List<ManualReport>> getAllManualReports({int limit = 200}) async {
+    final db = await database;
+    final maps = await db.query(
+      tableManualReports,
+      orderBy: 'timestamp DESC',
+      limit: limit,
+    );
+    return maps.map((map) => ManualReport.fromMap(map)).toList();
+  }
+
+  /// Retrieve manual reports for a specific floor.
+  Future<List<ManualReport>> getManualReportsForFloor(String floor) async {
+    final db = await database;
+    final maps = await db.query(
+      tableManualReports,
+      where: 'floor = ?',
+      whereArgs: [floor],
+      orderBy: 'timestamp DESC',
+    );
     return maps.map((map) => ManualReport.fromMap(map)).toList();
   }
 
@@ -255,6 +479,110 @@ class LocalDbHelper {
     final telemetryCount = await getUnsyncedCount();
     final reportsCount = await getUnsyncedManualReportsCount();
     return telemetryCount + reportsCount;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Spatial Room Heat Aggregation (for Mobile Heat Map Viewer - PB07)
+  // ---------------------------------------------------------------------------
+
+  /// Compute room-level signal summaries for [floor] by merging local SQLite
+  /// records with optional cloud records.
+  Future<Map<String, RoomSignalSummary>> buildRoomSummaries({
+    required String floor,
+    List<WifiScanRecord> cloudTelemetry = const [],
+    List<ManualReport> cloudReports = const [],
+  }) async {
+    final rooms = CampusLayoutCatalog.roomsForFloor(floor);
+    final localTelemetry = await getRecordsForFloor(floor);
+    final localReports = await getManualReportsForFloor(floor);
+
+    // De-duplicate by recordId
+    final telemetryById = <String, WifiScanRecord>{};
+    for (final rec in cloudTelemetry) {
+      if (rec.floor == floor ||
+          rec.floorPlanId == CampusLayoutCatalog.floorPlanIdsByFloor[floor]) {
+        telemetryById[rec.recordId] = rec;
+      }
+    }
+    for (final rec in localTelemetry) {
+      telemetryById[rec.recordId] = rec;
+    }
+
+    final reportsById = <String, ManualReport>{};
+    for (final rep in cloudReports) {
+      if (rep.floor == floor ||
+          rep.floorPlanId == CampusLayoutCatalog.floorPlanIdsByFloor[floor]) {
+        reportsById[rep.recordId] = rep;
+      }
+    }
+    for (final rep in localReports) {
+      reportsById[rep.recordId] = rep;
+    }
+
+    final allTelemetry = telemetryById.values.toList();
+    final allReports = reportsById.values.toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+    final summaries = <String, RoomSignalSummary>{};
+
+    for (final room in rooms) {
+      final matchingScans = allTelemetry.where((t) {
+        if (t.room.toLowerCase() == room.name.toLowerCase()) return true;
+        return room.containsPoint(t.x, t.y);
+      }).toList();
+
+      final matchingReports = allReports.where((r) {
+        return r.room.toLowerCase() == room.name.toLowerCase();
+      }).toList();
+
+      double? avgRssi;
+      String? strongestBssid;
+      String? strongestSsid;
+      int? strongestRssi;
+      DateTime? lastUpdated;
+
+      if (matchingScans.isNotEmpty) {
+        int sum = 0;
+        for (final scan in matchingScans) {
+          sum += scan.rssi;
+          if (strongestRssi == null || scan.rssi > strongestRssi) {
+            strongestRssi = scan.rssi;
+            strongestBssid = scan.bssid;
+            strongestSsid = scan.ssid;
+          }
+          if (lastUpdated == null || scan.timestamp.isAfter(lastUpdated)) {
+            lastUpdated = scan.timestamp;
+          }
+        }
+        avgRssi = sum / matchingScans.length;
+      }
+
+      String? latestManualQuality;
+      String? latestManualNotes;
+      if (matchingReports.isNotEmpty) {
+        final newest = matchingReports.first;
+        latestManualQuality = newest.signalQuality;
+        latestManualNotes = newest.notes;
+        if (lastUpdated == null || newest.timestamp.isAfter(lastUpdated)) {
+          lastUpdated = newest.timestamp;
+        }
+      }
+
+      summaries[room.id] = RoomSignalSummary(
+        room: room,
+        averageRssi: avgRssi,
+        telemetrySampleCount: matchingScans.length,
+        strongestBssid: strongestBssid,
+        strongestSsid: strongestSsid,
+        strongestRssi: strongestRssi,
+        manualReportCount: matchingReports.length,
+        latestManualQuality: latestManualQuality,
+        latestManualNotes: latestManualNotes,
+        lastUpdated: lastUpdated,
+      );
+    }
+
+    return summaries;
   }
 
   /// Close database connection.
