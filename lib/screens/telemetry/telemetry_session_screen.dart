@@ -4,14 +4,15 @@ import '../../models/campus_room.dart';
 import '../../services/telemetry_session_manager.dart';
 import '../../services/wifi_scanner_service.dart';
 
-/// Automated Telemetry Session & Campus BSSID Scanner Screen (PB04 - SRS §3.1.1 & §3.3.1).
+/// Automated Telemetry Session, Speed Test & Campus BSSID Scanner Screen
+/// (`PB04` & `PB15` - SRS §3.1.1 & §3.3.1).
 ///
 /// Enables the user to:
 /// 1. Select the current Floor & Room on campus.
-/// 2. Start or stop a 30-second automated Wi-Fi telemetry session (or run a Quick Scan).
-/// 3. View real-time session progress, connected SSID/BSSID, and a ranked list of
-///    all detected access points sorted by strongest RSSI (dBm) so administrators
-///    can easily identify and assign room names to BSSIDs.
+/// 2. Start or stop a 30-second automated Wi-Fi + Speed test session (or run a Quick Scan).
+/// 3. View real-time session progress, live Download Speed (`Mbps`), Ping (`ms`),
+///    Wi-Fi Link Speed (`Mbps`), connected SSID/BSSID, and a ranked list of
+///    all detected access points sorted by strongest RSSI (`dBm`).
 class TelemetrySessionScreen extends StatefulWidget {
   final CampusRoom? initialRoom;
 
@@ -91,6 +92,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
         final progress = isRunning
             ? (state.elapsed.inSeconds / 30.0).clamp(0.0, 1.0)
             : 0.0;
+        final speedCond = SpeedCondition.fromMbps(state.latestDownloadMbps);
 
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -247,7 +249,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
 
             const SizedBox(height: 14),
 
-            // 3. Telemetry Session Controls & Live Metrics Card
+            // 3. Telemetry Session & Network Speed Test Card (PB04 & PB15)
             Card(
               elevation: 0,
               color: Colors.white,
@@ -277,7 +279,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                             ),
                             SizedBox(width: 8),
                             Text(
-                              '2. TELEMETRY SCAN SESSION',
+                              '2. RF TELEMETRY & SPEED TEST (PB04 / PB15)',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
@@ -293,17 +295,19 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: isRunning
+                            color: (isRunning || state.isTestingSpeed)
                                 ? const Color(0xFFDCFCE7)
                                 : const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            isRunning ? 'SCANNING ACTIVE' : 'IDLE',
+                            state.isTestingSpeed
+                                ? 'SPEED TEST...'
+                                : (isRunning ? 'SCANNING ACTIVE' : 'IDLE'),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: isRunning
+                              color: (isRunning || state.isTestingSpeed)
                                   ? const Color(0xFF15803D)
                                   : const Color(0xFF475569),
                             ),
@@ -322,6 +326,8 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                       ),
                       const SizedBox(height: 12),
                     ],
+
+                    // Row 1: Session Timer, Connected SSID, Samples Cached
                     Row(
                       children: [
                         Expanded(
@@ -350,6 +356,53 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+
+                    // Row 2: PB15 Live Speed & Latency Cards
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _SessionStatBox(
+                            label: 'Download Speed',
+                            value: state.latestDownloadMbps != null
+                                ? '${state.latestDownloadMbps!.toStringAsFixed(1)} Mbps'
+                                : 'Not tested',
+                            subtitle: speedCond.label,
+                            accentColor: state.latestDownloadMbps != null
+                                ? speedCond.color
+                                : null,
+                            icon: Icons.speed,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _SessionStatBox(
+                            label: 'Ping Latency',
+                            value: state.latestLatencyMs != null
+                                ? '${state.latestLatencyMs} ms'
+                                : (state.latestDownloadMbps != null
+                                      ? 'Offline'
+                                      : 'Not tested'),
+                            subtitle: state.latestLatencyMs != null
+                                ? 'HTTP RTT'
+                                : 'Timeout / None',
+                            icon: Icons.network_ping,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _SessionStatBox(
+                            label: 'PHY Link Speed',
+                            value: state.connectedLinkSpeedMbps != null
+                                ? '${state.connectedLinkSpeedMbps} Mbps'
+                                : '—',
+                            subtitle: 'WifiInfo Link',
+                            icon: Icons.settings_input_antenna,
+                          ),
+                        ),
+                      ],
+                    ),
+
                     if (state.statusMessage != null) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -500,7 +553,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'Select the room you are standing in and tap "Start 30s Session" or "Quick Scan" to capture all nearby BSSIDs and RSSI values.',
+                      'Select the room you are standing in and tap "Start 30s Session" or "Quick Scan" to measure both RF signal (dBm) and internet throughput (Mbps).',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                     ),
@@ -675,22 +728,29 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
 class _SessionStatBox extends StatelessWidget {
   final String label;
   final String value;
+  final String? subtitle;
+  final Color? accentColor;
   final IconData icon;
 
   const _SessionStatBox({
     required this.label,
     required this.value,
+    this.subtitle,
+    this.accentColor,
     required this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
+    final borderCol = accentColor ?? const Color(0xFFE2E8F0);
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: accentColor != null
+            ? accentColor!.withValues(alpha: 0.08)
+            : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: borderCol),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -723,6 +783,19 @@ class _SessionStatBox extends StatelessWidget {
               color: Color(0xFF0F172A),
             ),
           ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF475569),
+              ),
+            ),
+          ],
         ],
       ),
     );

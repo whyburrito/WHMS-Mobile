@@ -1,12 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 
-/// Data model representing a single Wi-Fi telemetry scan record.
+/// Data model representing a single Wi-Fi telemetry and throughput scan record.
 ///
 /// Captures the BSSID (access point MAC address), SSID, raw RSSI signal
-/// strength (dBm), frequency (MHz), timestamp, room metadata, and floor plan
-/// coordinates `(x, y)`. The [recordId] UUID ensures idempotent Firestore
-/// batch uploads without duplicates (SRS US11).
+/// strength (`dBm`), frequency (`MHz`), physical Wi-Fi link speed (`Mbps`),
+/// active internet download speed (`Mbps`), round-trip ping latency (`ms`),
+/// timestamp, room metadata, and floor plan coordinates `(x, y)`.
+/// The [recordId] UUID ensures idempotent Firestore batch uploads without
+/// duplicates (SRS US11).
 class WifiScanRecord {
   static const Uuid _uuid = Uuid();
 
@@ -16,6 +18,9 @@ class WifiScanRecord {
   final String ssid;
   final int rssi;
   final int frequency;
+  final int? linkSpeedMbps;
+  final double? downloadMbps;
+  final int? latencyMs;
   final DateTime timestamp;
   final String campus;
   final String floor;
@@ -36,6 +41,9 @@ class WifiScanRecord {
     this.ssid = '<hidden>',
     required this.rssi,
     this.frequency = 0,
+    this.linkSpeedMbps,
+    this.downloadMbps,
+    this.latencyMs,
     required this.timestamp,
     this.campus = 'CIIT Main Campus',
     this.floor = '5th Floor',
@@ -66,6 +74,9 @@ class WifiScanRecord {
       ssid: (map['ssid'] as String?) ?? '<hidden>',
       rssi: (map['rssi'] as num).toInt(),
       frequency: (map['frequency'] as num?)?.toInt() ?? 0,
+      linkSpeedMbps: (map['link_speed_mbps'] as num?)?.toInt(),
+      downloadMbps: (map['download_mbps'] as num?)?.toDouble(),
+      latencyMs: (map['latency_ms'] as num?)?.toInt(),
       timestamp: DateTime.fromMillisecondsSinceEpoch(
         (map['timestamp'] as num).toInt(),
       ),
@@ -113,6 +124,9 @@ class WifiScanRecord {
       ssid: (data['ssid'] as String?) ?? '<hidden>',
       rssi: (data['rssi'] as num?)?.toInt() ?? -75,
       frequency: (data['frequency'] as num?)?.toInt() ?? 0,
+      linkSpeedMbps: (data['linkSpeedMbps'] as num?)?.toInt(),
+      downloadMbps: (data['downloadMbps'] as num?)?.toDouble(),
+      latencyMs: (data['latencyMs'] as num?)?.toInt(),
       timestamp: parsedTime,
       campus: (data['campus'] as String?) ?? 'CIIT Main Campus',
       floor: (data['floor'] as String?) ?? '5th Floor',
@@ -137,6 +151,9 @@ class WifiScanRecord {
       'ssid': ssid,
       'rssi': rssi,
       'frequency': frequency,
+      'link_speed_mbps': linkSpeedMbps,
+      'download_mbps': downloadMbps,
+      'latency_ms': latencyMs,
       'timestamp': timestamp.millisecondsSinceEpoch,
       'campus': campus,
       'floor': floor,
@@ -153,7 +170,7 @@ class WifiScanRecord {
   }
 
   /// Serialize to a Firestore-compatible map aligned with `whms-web`'s
-  /// `useTelemetryData.js` hook.
+  /// `useTelemetryData.js` hook and `PB15` contract.
   Map<String, dynamic> toFirestoreMap() {
     return {
       'recordId': recordId,
@@ -161,6 +178,9 @@ class WifiScanRecord {
       'ssid': ssid,
       'rssi': rssi,
       'frequency': frequency,
+      'linkSpeedMbps': linkSpeedMbps,
+      'downloadMbps': downloadMbps,
+      'latencyMs': latencyMs,
       'timestamp': Timestamp.fromDate(timestamp),
       'timestampIso': timestamp.toIso8601String(),
       'campus': campus,
@@ -184,6 +204,9 @@ class WifiScanRecord {
     String? ssid,
     int? rssi,
     int? frequency,
+    int? linkSpeedMbps,
+    double? downloadMbps,
+    int? latencyMs,
     DateTime? timestamp,
     String? campus,
     String? floor,
@@ -204,6 +227,9 @@ class WifiScanRecord {
       ssid: ssid ?? this.ssid,
       rssi: rssi ?? this.rssi,
       frequency: frequency ?? this.frequency,
+      linkSpeedMbps: linkSpeedMbps ?? this.linkSpeedMbps,
+      downloadMbps: downloadMbps ?? this.downloadMbps,
+      latencyMs: latencyMs ?? this.latencyMs,
       timestamp: timestamp ?? this.timestamp,
       campus: campus ?? this.campus,
       floor: floor ?? this.floor,
@@ -222,6 +248,7 @@ class WifiScanRecord {
   @override
   String toString() {
     return 'WifiScanRecord(id: $id, room: $room, bssid: $bssid, ssid: $ssid, '
-        'rssi: $rssi dBm, x: $x, y: $y, synced: $isSynced)';
+        'rssi: $rssi dBm, dl: ${downloadMbps ?? "-"} Mbps, '
+        'ping: ${latencyMs ?? "-"} ms, synced: $isSynced)';
   }
 }

@@ -95,6 +95,7 @@ class MainActivity : FlutterActivity() {
         val response = HashMap<String, Any>()
         response["bssid"] = wifiInfo.bssid
         response["rssi"] = wifiInfo.rssi
+        response["linkSpeedMbps"] = wifiInfo.linkSpeed
 
         @Suppress("DEPRECATION")
         val ssid = wifiInfo.ssid?.removeSurrounding("\"") ?: "<hidden>"

@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 
+/// Map layer visualization mode (`PB07` & `PB15`).
+enum HeatMapMetricMode {
+  signalDbm,
+  speedMbps,
+}
+
 /// Signal quality classification aligned with WHMS SRS §3.1.4 & §3.3.1.
 enum SignalCondition {
   strong,
@@ -97,6 +103,69 @@ enum SignalCondition {
   }
 }
 
+/// Internet download throughput classification (`PB15`) aligned with `whms-web`.
+enum SpeedCondition {
+  fast,
+  moderate,
+  slow,
+  noThroughput,
+  noData;
+
+  /// Classify measured download speed (`Mbps`) into a discrete speed condition.
+  static SpeedCondition fromMbps(double? mbps) {
+    if (mbps == null || mbps.isNaN) return SpeedCondition.noData;
+    if (mbps >= 25.0) return SpeedCondition.fast;
+    if (mbps >= 10.0) return SpeedCondition.moderate;
+    if (mbps >= 2.0) return SpeedCondition.slow;
+    return SpeedCondition.noThroughput;
+  }
+
+  String get label {
+    switch (this) {
+      case SpeedCondition.fast:
+        return 'Fast';
+      case SpeedCondition.moderate:
+        return 'Moderate';
+      case SpeedCondition.slow:
+        return 'Slow / Congested';
+      case SpeedCondition.noThroughput:
+        return 'No Throughput';
+      case SpeedCondition.noData:
+        return 'No Speed Data';
+    }
+  }
+
+  String get thresholdLabel {
+    switch (this) {
+      case SpeedCondition.fast:
+        return '≥ 25 Mbps';
+      case SpeedCondition.moderate:
+        return '10–24.9 Mbps';
+      case SpeedCondition.slow:
+        return '2–9.9 Mbps';
+      case SpeedCondition.noThroughput:
+        return '< 2 Mbps';
+      case SpeedCondition.noData:
+        return 'Unmeasured';
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case SpeedCondition.fast:
+        return const Color(0xFF22C55E); // Green (#22c55e)
+      case SpeedCondition.moderate:
+        return const Color(0xFFEAB308); // Yellow (#eab308)
+      case SpeedCondition.slow:
+        return const Color(0xFFF97316); // Orange (#f97316)
+      case SpeedCondition.noThroughput:
+        return const Color(0xFFEF4444); // Red (#ef4444)
+      case SpeedCondition.noData:
+        return const Color(0xFF94A3B8); // Slate grey
+    }
+  }
+}
+
 /// Defines a physical room or corridor zone on a campus floor plan.
 ///
 /// Coordinates ([left], [top], [width], [height]) are expressed in the
@@ -141,10 +210,14 @@ class CampusRoom {
   }
 }
 
-/// Aggregated network health summary for a single [CampusRoom].
+/// Aggregated network health summary (both RF `dBm` and Internet `Mbps` / `ms`)
+/// for a single [CampusRoom].
 class RoomSignalSummary {
   final CampusRoom room;
   final double? averageRssi;
+  final double? averageDownloadMbps;
+  final int? averageLatencyMs;
+  final int? averageLinkSpeedMbps;
   final int telemetrySampleCount;
   final String? strongestBssid;
   final String? strongestSsid;
@@ -157,6 +230,9 @@ class RoomSignalSummary {
   const RoomSignalSummary({
     required this.room,
     this.averageRssi,
+    this.averageDownloadMbps,
+    this.averageLatencyMs,
+    this.averageLinkSpeedMbps,
     this.telemetrySampleCount = 0,
     this.strongestBssid,
     this.strongestSsid,
@@ -167,7 +243,7 @@ class RoomSignalSummary {
     this.lastUpdated,
   });
 
-  /// Overall condition derived from average RSSI, falling back to latest manual report.
+  /// Overall RF condition derived from average RSSI, falling back to latest manual report.
   SignalCondition get condition {
     if (averageRssi != null && telemetrySampleCount > 0) {
       return SignalCondition.fromRssi(averageRssi);
@@ -176,6 +252,11 @@ class RoomSignalSummary {
       return SignalCondition.fromQualityString(latestManualQuality);
     }
     return SignalCondition.noData;
+  }
+
+  /// Overall internet speed condition derived from average download Mbps (`PB15`).
+  SpeedCondition get speedCondition {
+    return SpeedCondition.fromMbps(averageDownloadMbps);
   }
 }
 
