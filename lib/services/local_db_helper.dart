@@ -8,13 +8,15 @@ import '../models/manual_report.dart';
 /// SQLite database helper for offline-first telemetry caching and manual reporting.
 ///
 /// Manages local tables for:
-/// - `wifi_scans`: automated telemetry (BSSID, SSID, RSSI, frequency, room, floorPlanId, x, y, timestamp, sync flag)
-/// - `manual_reports`: community reports (campus, floor, room, floorPlanId, x, y, quality rating, notes, sync flag)
+/// - `wifi_scans`: automated telemetry (BSSID, SSID, RSSI, frequency, linkSpeedMbps,
+///   downloadMbps, latencyMs, room, floorPlanId, x, y, timestamp, sync flag)
+/// - `manual_reports`: community reports (campus, floor, room, floorPlanId, x, y,
+///   quality rating, notes, sync flag)
 ///
 /// Uses the singleton pattern to ensure a single SQLite connection.
 class LocalDbHelper {
   static const String _databaseName = 'whms_telemetry.db';
-  static const int _databaseVersion = 3;
+  static const int _databaseVersion = 4;
 
   static const String tableWifiScans = 'wifi_scans';
   static const String tableManualReports = 'manual_reports';
@@ -57,7 +59,7 @@ class LocalDbHelper {
   }
 
   Future<void> _onCreate(Database db, int version) async {
-    // 1. Automated telemetry table
+    // 1. Automated telemetry table (including PB15 speed & latency columns)
     await db.execute('''
       CREATE TABLE $tableWifiScans (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,6 +68,9 @@ class LocalDbHelper {
         ssid TEXT NOT NULL DEFAULT '<hidden>',
         rssi INTEGER NOT NULL,
         frequency INTEGER NOT NULL DEFAULT 0,
+        link_speed_mbps INTEGER,
+        download_mbps REAL,
+        latency_ms INTEGER,
         timestamp INTEGER NOT NULL,
         campus TEXT NOT NULL DEFAULT 'CIIT Main Campus',
         floor TEXT NOT NULL DEFAULT '5th Floor',
@@ -255,6 +260,28 @@ class LocalDbHelper {
         "TEXT NOT NULL DEFAULT 'anonymous'",
       );
     }
+
+    if (oldVersion < 4) {
+      // Safely add v4 PB15 speed & latency columns to wifi_scans
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'link_speed_mbps',
+        'INTEGER',
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'download_mbps',
+        'REAL',
+      );
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'latency_ms',
+        'INTEGER',
+      );
+    }
   }
 
   Future<void> _addColumnIfMissing(
@@ -271,7 +298,7 @@ class LocalDbHelper {
   }
 
   // ---------------------------------------------------------------------------
-  // Automated Wi-Fi Telemetry CRUD (SRS §3.1.1, §3.1.3)
+  // Automated Wi-Fi Telemetry CRUD (SRS §3.1.1, §3.1.3, PB15)
   // ---------------------------------------------------------------------------
 
   /// Insert a new telemetry scan record. Returns the auto-generated row ID.
@@ -482,11 +509,11 @@ class LocalDbHelper {
   }
 
   // ---------------------------------------------------------------------------
-  // Spatial Room Heat Aggregation (for Mobile Heat Map Viewer - PB07)
+  // Spatial Room Heat & Speed Aggregation (for Mobile Heat Map Viewer - PB07 & PB15)
   // ---------------------------------------------------------------------------
 
-  /// Compute room-level signal summaries for [floor] by merging local SQLite
-  /// records with optional cloud records.
+  /// Compute room-level signal (`dBm`) and speed (`Mbps` / `ms`) summaries for
+  /// [floor] by merging local SQLite records with optional cloud records.
   Future<Map<String, RoomSignalSummary>> buildRoomSummaries({
     required String floor,
     List<WifiScanRecord> cloudTelemetry = const [],
@@ -536,15 +563,37 @@ class LocalDbHelper {
       }).toList();
 
       double? avgRssi;
+      double? avgDownloadMbps;
+      int? avgLatencyMs;
+      int? avgLinkSpeedMbps;
       String? strongestBssid;
       String? strongestSsid;
       int? strongestRssi;
       DateTime? lastUpdated;
 
       if (matchingScans.isNotEmpty) {
-        int sum = 0;
+        int rssiSum = 0;
+        double dlSum = 0.0;
+        int dlCount = 0;
+        int latencySum = 0;
+        int latencyCount = 0;
+        int linkSpeedSum = 0;
+        int linkSpeedCount = 0;
+
         for (final scan in matchingScans) {
-          sum += scan.rssi;
+          rssiSum += scan.rssi;
+          if (scan.downloadMbps != null) {
+            dlSum += scan.downloadMbps!;
+            dlCount++;
+          }
+          if (scan.latencyMs != null) {
+            latencySum += scan.latencyMs!;
+            latencyCount++;
+          }
+          if (scan.linkSpeedMbps != null && scan.linkSpeedMbps! > 0) {
+            linkSpeedSum += scan.linkSpeedMbps!;
+            linkSpeedCount++;
+          }
           if (strongestRssi == null || scan.rssi > strongestRssi) {
             strongestRssi = scan.rssi;
             strongestBssid = scan.bssid;
@@ -554,7 +603,16 @@ class LocalDbHelper {
             lastUpdated = scan.timestamp;
           }
         }
-        avgRssi = sum / matchingScans.length;
+        avgRssi = rssiSum / matchingScans.length;
+        if (dlCount > 0) {
+          avgDownloadMbps = dlSum / dlCount;
+        }
+        if (latencyCount > 0) {
+          avgLatencyMs = (latencySum / latencyCount).round();
+        }
+        if (linkSpeedCount > 0) {
+          avgLinkSpeedMbps = (linkSpeedSum / linkSpeedCount).round();
+        }
       }
 
       String? latestManualQuality;
@@ -571,6 +629,9 @@ class LocalDbHelper {
       summaries[room.id] = RoomSignalSummary(
         room: room,
         averageRssi: avgRssi,
+        averageDownloadMbps: avgDownloadMbps,
+        averageLatencyMs: avgLatencyMs,
+        averageLinkSpeedMbps: avgLinkSpeedMbps,
         telemetrySampleCount: matchingScans.length,
         strongestBssid: strongestBssid,
         strongestSsid: strongestSsid,

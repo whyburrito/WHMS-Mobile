@@ -28,7 +28,17 @@ void main() {
     expect(SignalCondition.fromRssi(null), SignalCondition.noData);
   });
 
-  test('WifiScanRecord and ManualReport serialize room and coordinates', () {
+  test('SpeedCondition classifies download throughput thresholds (PB15)', () {
+    expect(SpeedCondition.fromMbps(48.5), SpeedCondition.fast);
+    expect(SpeedCondition.fromMbps(25.0), SpeedCondition.fast);
+    expect(SpeedCondition.fromMbps(18.2), SpeedCondition.moderate);
+    expect(SpeedCondition.fromMbps(5.4), SpeedCondition.slow);
+    expect(SpeedCondition.fromMbps(0.8), SpeedCondition.noThroughput);
+    expect(SpeedCondition.fromMbps(0.0), SpeedCondition.noThroughput);
+    expect(SpeedCondition.fromMbps(null), SpeedCondition.noData);
+  });
+
+  test('WifiScanRecord and ManualReport serialize room, coordinates, and PB15 speed metrics', () {
     final room = CampusLayoutCatalog.defaultRoom;
     final scan = WifiScanRecord(
       bssid: 'aa:bb:cc:dd:ee:ff',
@@ -42,6 +52,9 @@ void main() {
       floorPlanId: room.floorPlanId,
       x: room.centerX,
       y: room.centerY,
+      linkSpeedMbps: 433,
+      downloadMbps: 36.4,
+      latencyMs: 24,
     );
 
     final map = scan.toMap();
@@ -50,6 +63,14 @@ void main() {
     expect(roundTrip.floorPlanId, 'campus-building-fl5');
     expect(roundTrip.x, room.centerX);
     expect(roundTrip.y, room.centerY);
+    expect(roundTrip.linkSpeedMbps, 433);
+    expect(roundTrip.downloadMbps, 36.4);
+    expect(roundTrip.latencyMs, 24);
+
+    final firestoreMap = roundTrip.toFirestoreMap();
+    expect(firestoreMap['linkSpeedMbps'], 433);
+    expect(firestoreMap['downloadMbps'], 36.4);
+    expect(firestoreMap['latencyMs'], 24);
 
     final report = ManualReport(
       campus: room.campus,

@@ -247,6 +247,12 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
               )
             else
               ..._recentScans.map((rec) {
+                final speedLabel = rec.downloadMbps != null
+                    ? ' • ${rec.downloadMbps!.toStringAsFixed(1)} Mbps'
+                    : '';
+                final pingLabel = rec.latencyMs != null
+                    ? ' (${rec.latencyMs} ms)'
+                    : '';
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
@@ -281,7 +287,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${rec.room} (${rec.floor}) • ${rec.ssid}',
+                              '${rec.room} (${rec.floor}) • ${rec.ssid}$speedLabel$pingLabel',
                               style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,

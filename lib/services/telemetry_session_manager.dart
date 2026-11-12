@@ -5,21 +5,23 @@ import '../models/campus_room.dart';
 import '../models/wifi_scan_record.dart';
 import 'auth_service.dart';
 import 'local_db_helper.dart';
+import 'speed_test_service.dart';
 import 'wifi_scanner_service.dart';
 import 'sync_service.dart';
 
-/// State snapshot of an ongoing telemetry collection session.
-///
-/// Corresponds to SRS §3.1.1 and §3.3.1 (Telemetry Session Page):
-/// Tracks elapsed time, remaining time, current connected SSID,
-/// target room metadata, and total samples collected during the session.
+/// State snapshot of an ongoing telemetry and throughput collection session
+/// (`PB04` & `PB15`).
 class TelemetrySessionState {
   final bool isActive;
+  final bool isTestingSpeed;
   final Duration elapsed;
   final Duration remaining;
   final String? connectedSsid;
   final String? connectedBssid;
   final int? connectedRssi;
+  final int? connectedLinkSpeedMbps;
+  final double? latestDownloadMbps;
+  final int? latestLatencyMs;
   final int totalSamplesCollected;
   final List<WifiScanResult> latestScanResults;
   final String? sessionId;
@@ -30,11 +32,15 @@ class TelemetrySessionState {
 
   const TelemetrySessionState({
     required this.isActive,
+    this.isTestingSpeed = false,
     required this.elapsed,
     required this.remaining,
     this.connectedSsid,
     this.connectedBssid,
     this.connectedRssi,
+    this.connectedLinkSpeedMbps,
+    this.latestDownloadMbps,
+    this.latestLatencyMs,
     required this.totalSamplesCollected,
     required this.latestScanResults,
     this.sessionId,
@@ -47,28 +53,37 @@ class TelemetrySessionState {
   factory TelemetrySessionState.initial() {
     return const TelemetrySessionState(
       isActive: false,
+      isTestingSpeed: false,
       elapsed: Duration.zero,
       remaining: Duration.zero,
       connectedSsid: null,
       connectedBssid: null,
       connectedRssi: null,
+      connectedLinkSpeedMbps: null,
+      latestDownloadMbps: null,
+      latestLatencyMs: null,
       totalSamplesCollected: 0,
       latestScanResults: [],
       sessionId: null,
       targetRoom: 'Room 501',
       targetFloor: '5th Floor',
-      statusMessage: 'Ready to scan nearby access points.',
+      statusMessage: 'Ready to scan nearby access points & internet speed.',
       errorMessage: null,
     );
   }
 
   TelemetrySessionState copyWith({
     bool? isActive,
+    bool? isTestingSpeed,
     Duration? elapsed,
     Duration? remaining,
     String? connectedSsid,
     String? connectedBssid,
     int? connectedRssi,
+    int? connectedLinkSpeedMbps,
+    double? latestDownloadMbps,
+    int? latestLatencyMs,
+    bool clearLatency = false,
     int? totalSamplesCollected,
     List<WifiScanResult>? latestScanResults,
     String? sessionId,
@@ -80,11 +95,18 @@ class TelemetrySessionState {
   }) {
     return TelemetrySessionState(
       isActive: isActive ?? this.isActive,
+      isTestingSpeed: isTestingSpeed ?? this.isTestingSpeed,
       elapsed: elapsed ?? this.elapsed,
       remaining: remaining ?? this.remaining,
       connectedSsid: connectedSsid ?? this.connectedSsid,
       connectedBssid: connectedBssid ?? this.connectedBssid,
       connectedRssi: connectedRssi ?? this.connectedRssi,
+      connectedLinkSpeedMbps:
+          connectedLinkSpeedMbps ?? this.connectedLinkSpeedMbps,
+      latestDownloadMbps: latestDownloadMbps ?? this.latestDownloadMbps,
+      latestLatencyMs: clearLatency
+          ? null
+          : (latestLatencyMs ?? this.latestLatencyMs),
       totalSamplesCollected:
           totalSamplesCollected ?? this.totalSamplesCollected,
       latestScanResults: latestScanResults ?? this.latestScanResults,
@@ -97,11 +119,12 @@ class TelemetrySessionState {
   }
 }
 
-/// Orchestrates user-initiated telemetry scanning sessions.
+/// Orchestrates user-initiated telemetry and speed-testing sessions (`PB04` & `PB15`).
 ///
 /// Strictly adheres to SRS §3.1.1 and §3.2.2 (Battery Optimization & Privacy):
 /// - Scanning is **strictly user-initiated**.
-/// - Executes repeated scans of nearby access points at a defined sample interval.
+/// - Executes repeated scans of nearby access points at a defined sample interval
+///   and runs a lightweight HTTP speed/latency probe (`SpeedTestService`).
 /// - Automatically terminates after the configured duration (default: 30 seconds)
 ///   or when manually stopped by the user.
 /// - Writes all sampled telemetry directly to SQLite first (offline-first).
@@ -110,6 +133,7 @@ class TelemetrySessionManager {
   static const Uuid _uuid = Uuid();
 
   final WifiScannerService _scannerService;
+  final SpeedTestService _speedTestService;
   final LocalDbHelper _dbHelper;
   final SyncService _syncService;
 
@@ -125,9 +149,11 @@ class TelemetrySessionManager {
 
   TelemetrySessionManager({
     WifiScannerService? scannerService,
+    SpeedTestService? speedTestService,
     LocalDbHelper? dbHelper,
     SyncService? syncService,
   })  : _scannerService = scannerService ?? WifiScannerService(),
+        _speedTestService = speedTestService ?? SpeedTestService(),
         _dbHelper = dbHelper ?? LocalDbHelper.instance,
         _syncService = syncService ?? SyncService.instance;
 
@@ -144,7 +170,7 @@ class TelemetrySessionManager {
     }
   }
 
-  /// Begins a time-boxed telemetry scan session for the selected [room].
+  /// Begins a time-boxed telemetry and speed test session for the selected [room].
   Future<bool> startSession({
     Duration duration = defaultSessionDuration,
     Duration sampleInterval = defaultSampleInterval,
@@ -184,29 +210,24 @@ class TelemetrySessionManager {
     _emit(
       TelemetrySessionState(
         isActive: true,
+        isTestingSpeed: true,
         elapsed: Duration.zero,
         remaining: duration,
         connectedSsid: connectedInfo?.ssid,
         connectedBssid: connectedInfo?.bssid,
         connectedRssi: connectedInfo?.rssi,
+        connectedLinkSpeedMbps: connectedInfo?.linkSpeedMbps,
+        latestDownloadMbps: _currentState.latestDownloadMbps,
+        latestLatencyMs: _currentState.latestLatencyMs,
         totalSamplesCollected: 0,
         latestScanResults: _currentState.latestScanResults,
         sessionId: sessionId,
         targetRoom: targetRoom.name,
         targetFloor: targetRoom.floor,
         statusMessage:
-            'Scanning nearby APs in ${targetRoom.name} (${targetRoom.floor})...',
+            'Running speed test & scanning APs in ${targetRoom.name} (${targetRoom.floor})...',
         errorMessage: null,
       ),
-    );
-
-    // Initial scan sample
-    await _executeSample(
-      room: targetRoom,
-      x: xCoord,
-      y: yCoord,
-      sessionId: sessionId,
-      userId: resolvedUserId,
     );
 
     // Ticking timer for UI progress (every 1 second)
@@ -226,6 +247,16 @@ class TelemetrySessionManager {
       }
     });
 
+    // Run initial sample (with active HTTP speed probe)
+    await _executeSample(
+      room: targetRoom,
+      x: xCoord,
+      y: yCoord,
+      sessionId: sessionId,
+      userId: resolvedUserId,
+      runSpeedProbe: true,
+    );
+
     // Periodic scanning timer
     _sessionTimer = Timer.periodic(sampleInterval, (timer) async {
       if (!_currentState.isActive) {
@@ -238,13 +269,14 @@ class TelemetrySessionManager {
         y: yCoord,
         sessionId: sessionId,
         userId: resolvedUserId,
+        runSpeedProbe: false,
       );
     });
 
     return true;
   }
 
-  /// Executes a single immediate scan for [room] without running a 30s timer.
+  /// Executes a single immediate scan + speed probe for [room] without running a 30s timer.
   Future<List<WifiScanResult>> performQuickScan({
     CampusRoom? room,
     String? userId,
@@ -272,27 +304,55 @@ class TelemetrySessionManager {
       y: targetRoom.centerY,
       sessionId: 'quick-${_uuid.v4().substring(0, 8)}',
       userId: resolvedUserId,
+      runSpeedProbe: true,
     );
 
     _syncService.syncNow();
     return _currentState.latestScanResults;
   }
 
-  /// Executes a single scan cycle, writes records to SQLite, and updates state.
+  /// Executes a single scan cycle, optionally runs the PB15 speed probe,
+  /// writes records to SQLite, and updates state.
   Future<void> _executeSample({
     required CampusRoom room,
     required double x,
     required double y,
     required String sessionId,
     required String userId,
+    required bool runSpeedProbe,
   }) async {
     if (_isSampling) return;
     _isSampling = true;
 
     try {
+      if (runSpeedProbe) {
+        _emit(
+          _currentState.copyWith(
+            isTestingSpeed: true,
+            statusMessage:
+                'Measuring download speed (Mbps), ping (ms), and nearby BSSIDs in ${room.name}...',
+          ),
+        );
+      }
+
       final now = DateTime.now();
-      final nearbyAps = await _scannerService.getNearbyWifiAccessPoints();
-      final connectedInfo = await _scannerService.getCurrentWifiInfo();
+      final nearbyFuture = _scannerService.getNearbyWifiAccessPoints();
+      final connectedFuture = _scannerService.getCurrentWifiInfo();
+      final speedFuture = runSpeedProbe
+          ? _speedTestService.runSpeedProbe()
+          : Future<SpeedTestResult?>.value(null);
+
+      final nearbyAps = await nearbyFuture;
+      final connectedInfo = await connectedFuture;
+      final speedResult = await speedFuture;
+
+      final double downloadMbps =
+          speedResult?.downloadMbps ?? (_currentState.latestDownloadMbps ?? 0.0);
+      final int? latencyMs = speedResult != null
+          ? speedResult.latencyMs
+          : _currentState.latestLatencyMs;
+      final int? linkSpeedMbps =
+          connectedInfo?.linkSpeedMbps ?? _currentState.connectedLinkSpeedMbps;
 
       // Sort strongest RSSI (closest to 0 dBm) first for easy BSSID identification
       final sortedAps = List<WifiScanResult>.from(nearbyAps)
@@ -304,6 +364,9 @@ class TelemetrySessionManager {
           ssid: ap.ssid,
           rssi: ap.rssi,
           frequency: ap.frequency,
+          linkSpeedMbps: linkSpeedMbps,
+          downloadMbps: downloadMbps,
+          latencyMs: latencyMs,
           timestamp: now,
           campus: room.campus,
           floor: room.floor,
@@ -329,17 +392,22 @@ class TelemetrySessionManager {
 
       _emit(
         _currentState.copyWith(
+          isTestingSpeed: false,
           connectedSsid: connectedInfo?.ssid ?? _currentState.connectedSsid,
           connectedBssid: connectedInfo?.bssid ?? _currentState.connectedBssid,
           connectedRssi: connectedInfo?.rssi ?? _currentState.connectedRssi,
+          connectedLinkSpeedMbps: linkSpeedMbps,
+          latestDownloadMbps: downloadMbps,
+          latestLatencyMs: latencyMs,
+          clearLatency: speedResult != null && speedResult.latencyMs == null,
           totalSamplesCollected:
               _currentState.totalSamplesCollected + recordsToCache.length,
           latestScanResults: sortedAps,
           targetRoom: room.name,
           targetFloor: room.floor,
           statusMessage: sortedAps.isNotEmpty
-              ? 'Captured ${sortedAps.length} APs in ${room.name} (strongest: ${sortedAps.first.rssi} dBm)'
-              : 'Scan completed with 0 APs detected.',
+              ? 'Captured ${sortedAps.length} APs in ${room.name} • ${downloadMbps.toStringAsFixed(1)} Mbps (${latencyMs != null ? "${latencyMs}ms" : "offline"})'
+              : 'Speed: ${downloadMbps.toStringAsFixed(1)} Mbps • 0 APs detected.',
           errorMessage: warning,
           clearError: warning == null,
         ),
@@ -348,6 +416,7 @@ class TelemetrySessionManager {
       debugPrint('TelemetrySessionManager: scan sample failed – $e');
       _emit(
         _currentState.copyWith(
+          isTestingSpeed: false,
           errorMessage: 'Wi-Fi scan error: $e',
         ),
       );
@@ -368,6 +437,7 @@ class TelemetrySessionManager {
     _emit(
       _currentState.copyWith(
         isActive: false,
+        isTestingSpeed: false,
         remaining: Duration.zero,
         statusMessage:
             'Session finished (${_currentState.totalSamplesCollected} samples cached locally). Syncing...',
