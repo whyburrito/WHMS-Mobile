@@ -1,22 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../models/campus_room.dart';
 import '../../models/manual_report.dart';
 import '../../models/wifi_scan_record.dart';
 import '../../services/local_db_helper.dart';
 
-/// Mobile Heat Map Viewer & Interactive Room Inspector (`PB07` & `PB15`).
+/// Mobile Heat Map Viewer & Interactive Room Inspector.
 ///
 /// Renders the campus floor plan layout using `flutter_map` (`CrsSimple`),
 /// shading each room according to either its RF Signal Strength (`dBm`) or
-/// active Internet Throughput (`Mbps`), merged from Firestore and local SQLite.
-/// No user pin is required—users simply tap any room on the floor plan to
-/// inspect its signal metrics, download speed, ping latency, strongest BSSID,
-/// or launch a scan / manual report for that room.
+/// active Internet Throughput (`Mbps`), merged from Firestore and local SQLite,
+/// plus live Access Point markers managed from `whms-web`.
 class MobileHeatMapScreen extends StatefulWidget {
   final ValueChanged<CampusRoom> onScanRoomRequested;
   final ValueChanged<CampusRoom> onReportRoomRequested;
@@ -32,7 +30,7 @@ class MobileHeatMapScreen extends StatefulWidget {
 }
 
 class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
-  String _selectedFloor = '5th Floor';
+  String _selectedFloor = CampusLayoutCatalog.defaultRoom.floor;
   HeatMapMetricMode _metricMode = HeatMapMetricMode.signalDbm;
   Map<String, RoomSignalSummary> _roomSummaries = {};
   bool _isLoading = true;
@@ -44,13 +42,39 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _telemetrySub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _reportsSub;
 
+  // Simple cache for decoded floorPlan base64 images / SVG geometry
+  String? _cachedFileUrlKey;
+  Uint8List? _cachedRasterBytes;
+  String? _cachedSvgText;
+  String? _highlightedRoomId;
+  final TransformationController _viewerController = TransformationController();
+
   @override
   void initState() {
     super.initState();
+    CampusLayoutCatalog.instance.addListener(_onCatalogChanged);
     _dbSub = LocalDbHelper.instance.onDatabaseChanged.listen((_) {
       _refreshRoomSummaries();
     });
     _subscribeToCloudData();
+    _refreshRoomSummaries();
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    // Clear cached parsed SVG geometry on hot reload so schema changes don't keep stale instances
+    _cachedFileUrlKey = null;
+    _cachedRasterBytes = null;
+    _cachedSvgText = null;
+  }
+
+  void _onCatalogChanged() {
+    if (!mounted) return;
+    final floors = CampusLayoutCatalog.floors;
+    if (!floors.contains(_selectedFloor) && floors.isNotEmpty) {
+      _selectedFloor = floors.first;
+    }
     _refreshRoomSummaries();
   }
 
@@ -78,30 +102,30 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
           .collection('manual_reports')
           .limit(200)
           .snapshots()
-          .listen(
-            (snap) {
-              _cloudReports = snap.docs
-                  .map(
-                    (d) => ManualReport.fromFirestore(d.data(), docId: d.id),
-                  )
-                  .toList();
-              _refreshRoomSummaries();
-            },
-            onError: (_) {},
-          );
+          .listen((snap) {
+            _cloudReports = snap.docs
+                .map((d) => ManualReport.fromFirestore(d.data(), docId: d.id))
+                .toList();
+            _refreshRoomSummaries();
+          }, onError: (_) {});
     } catch (_) {
       // Safe fallback when offline
     }
   }
 
   Future<void> _refreshRoomSummaries() async {
+    final floors = CampusLayoutCatalog.floors;
+    final safeFloor = floors.contains(_selectedFloor)
+        ? _selectedFloor
+        : floors.first;
     final summaries = await LocalDbHelper.instance.buildRoomSummaries(
-      floor: _selectedFloor,
+      floor: safeFloor,
       cloudTelemetry: _cloudTelemetry,
       cloudReports: _cloudReports,
     );
     if (mounted) {
       setState(() {
+        _selectedFloor = safeFloor;
         _roomSummaries = summaries;
         _isLoading = false;
       });
@@ -110,25 +134,12 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
 
   @override
   void dispose() {
+    CampusLayoutCatalog.instance.removeListener(_onCatalogChanged);
     _dbSub?.cancel();
     _telemetrySub?.cancel();
     _reportsSub?.cancel();
+    _viewerController.dispose();
     super.dispose();
-  }
-
-  /// Convert floor plan SVG coordinates (x: 0..1000, y: 0..800) to valid
-  /// `LatLng` coordinates (lat: 0..80, lng: 0..100) for `CrsSimple`.
-  LatLng _toMapLatLng(double svgX, double svgY) {
-    final lat = (CampusLayoutCatalog.floorPlanHeight - svgY) / 10.0;
-    final lng = svgX / 10.0;
-    return LatLng(lat, lng);
-  }
-
-  /// Convert a `LatLng` tap back to floor plan SVG coordinates (x: 0..1000, y: 0..800).
-  Offset _fromMapLatLng(LatLng point) {
-    final svgX = point.longitude * 10.0;
-    final svgY = CampusLayoutCatalog.floorPlanHeight - (point.latitude * 10.0);
-    return Offset(svgX, svgY);
   }
 
   Color _activeColorForSummary(RoomSignalSummary summary) {
@@ -145,30 +156,159 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
     return summary.condition == SignalCondition.noData;
   }
 
-  String _activeBadgeText(RoomSignalSummary summary) {
-    if (_metricMode == HeatMapMetricMode.speedMbps) {
-      if (summary.averageDownloadMbps != null) {
-        return '${summary.averageDownloadMbps!.toStringAsFixed(1)} Mbps';
+  /// Decode the floor plan `fileUrl` from Firestore once per change so the
+  /// original SVG (or raster image) can be rendered exactly as uploaded.
+  void _syncCachedFloorPlanMedia(CampusFloorPlan? floorPlan) {
+    final key = 'v4|${floorPlan?.floorPlanId}|${floorPlan?.fileUrl ?? ''}';
+    if (_cachedFileUrlKey == key) return;
+
+    _cachedFileUrlKey = key;
+    _cachedRasterBytes = null;
+    _cachedSvgText = null;
+
+    final fileUrl = floorPlan?.fileUrl?.trim();
+    if (fileUrl == null || !fileUrl.startsWith('data:image/')) return;
+
+    try {
+      final commaIdx = fileUrl.indexOf(',');
+      if (commaIdx == -1) return;
+      final meta = fileUrl.substring(0, commaIdx).toLowerCase();
+      final body = fileUrl.substring(commaIdx + 1).trim();
+      final isBase64 = meta.contains(';base64');
+      if (meta.startsWith('data:image/svg+xml')) {
+        _cachedSvgText = isBase64
+            ? utf8.decode(base64Decode(body), allowMalformed: true)
+            : Uri.decodeComponent(body);
+      } else if (isBase64) {
+        _cachedRasterBytes = base64Decode(body);
       }
-      return 'No Speed';
+    } catch (_) {
+      // Malformed data URL: fall back to zone outlines
     }
-    if (summary.averageRssi != null) {
-      return '${summary.averageRssi!.round()} dBm';
-    }
-    return summary.condition.label;
   }
 
-  void _handleMapTap(TapPosition tapPosition, LatLng point) {
-    final svgOffset = _fromMapLatLng(point);
-    final rooms = CampusLayoutCatalog.roomsForFloor(_selectedFloor);
+  /// Base floor plan layer drawn in the shared floor plan coordinate space.
+  Widget? _buildBaseFloorPlan(CampusFloorPlan? floorPlan) {
+    Widget unavailable(BuildContext _, Object _, StackTrace? _) =>
+        const SizedBox.shrink();
+
+    if (_cachedSvgText != null) {
+      return SvgPicture.string(
+        _cachedSvgText!,
+        fit: BoxFit.contain,
+        errorBuilder: unavailable,
+      );
+    }
+    if (_cachedRasterBytes != null) {
+      return Image.memory(
+        _cachedRasterBytes!,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: unavailable,
+      );
+    }
+    final fileUrl = floorPlan?.fileUrl?.trim() ?? '';
+    if (fileUrl.startsWith('http://') || fileUrl.startsWith('https://')) {
+      final isSvg =
+          Uri.tryParse(fileUrl)?.path.toLowerCase().endsWith('.svg') ?? false;
+      if (isSvg) {
+        return SvgPicture.network(
+          fileUrl,
+          fit: BoxFit.contain,
+          errorBuilder: unavailable,
+        );
+      }
+      return Image.network(
+        fileUrl,
+        fit: BoxFit.contain,
+        errorBuilder: unavailable,
+      );
+    }
+    return null;
+  }
+
+  void _handleCanvasTap(Offset local, List<CampusRoom> rooms) {
+    // Prefer the smallest zone containing the tap (rooms over corridors)
+    CampusRoom? hit;
     for (final room in rooms) {
-      if (room.containsPoint(svgOffset.dx, svgOffset.dy)) {
-        final summary =
-            _roomSummaries[room.id] ?? RoomSignalSummary(room: room);
-        _showRoomConditionsSheet(summary);
-        return;
+      if (!room.containsPoint(local.dx, local.dy)) continue;
+      if (hit == null || room.width * room.height < hit.width * hit.height) {
+        hit = room;
       }
     }
+    if (hit == null) return;
+    final summary = _roomSummaries[hit.id] ?? RoomSignalSummary(room: hit);
+    setState(() => _highlightedRoomId = hit!.id);
+    _showRoomConditionsSheet(summary);
+  }
+
+  Widget _buildFloorPlanCanvas(
+    CampusFloorPlan? floorPlan,
+    List<CampusRoom> rooms,
+  ) {
+    final floorW = floorPlan?.width ?? CampusLayoutCatalog.floorPlanWidth;
+    final floorH = floorPlan?.height ?? CampusLayoutCatalog.floorPlanHeight;
+    final basePlan = _buildBaseFloorPlan(floorPlan);
+
+    final tints = <_RoomTint>[
+      for (final room in rooms)
+        () {
+          final summary =
+              _roomSummaries[room.id] ?? RoomSignalSummary(room: room);
+          return _RoomTint(
+            room: room,
+            color: _isNoDataForSummary(summary)
+                ? null
+                : _activeColorForSummary(summary),
+          );
+        }(),
+    ];
+
+    return Container(
+      color: const Color(0xFFF1F5F9),
+      child: InteractiveViewer(
+        // Pan + pinch-zoom only: InteractiveViewer never rotates the content
+        transformationController: _viewerController,
+        minScale: 1.0,
+        maxScale: 6.0,
+        boundaryMargin: const EdgeInsets.all(60),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => _handleCanvasTap(d.localPosition, rooms),
+                child: SizedBox(
+                  width: floorW,
+                  height: floorH,
+                  child: Stack(
+                    children: [
+                      const Positioned.fill(
+                        child: ColoredBox(color: Colors.white),
+                      ),
+                      if (basePlan != null) Positioned.fill(child: basePlan),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _RoomHeatPainter(
+                              tints: tints,
+                              highlightedRoomId: _highlightedRoomId,
+                              drawOutlines: basePlan == null,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _showRoomConditionsSheet(RoomSignalSummary summary) {
@@ -246,7 +386,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // RF Signal Telemetry Section (PB04)
+                // RF Signal Telemetry Section
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -296,44 +436,15 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                             ),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Strongest AP: ${summary.strongestSsid ?? "<hidden>"} (${summary.strongestRssi} dBm)',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                  Text(
-                                    'BSSID: ${summary.strongestBssid}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontFamily: 'monospace',
-                                      color: Color(0xFF475569),
-                                    ),
-                                  ),
-                                ],
+                              child: Text(
+                                'Strongest AP: ${CampusLayoutCatalog.findAccessPointByBssid(summary.strongestBssid)?.label ?? summary.strongestSsid ?? "Unregistered AP"}'
+                                '${summary.strongestRssi != null ? " (${summary.strongestRssi} dBm)" : ""}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1E293B),
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: 'Copy BSSID',
-                              icon: const Icon(Icons.copy, size: 18),
-                              onPressed: () {
-                                Clipboard.setData(
-                                  ClipboardData(text: summary.strongestBssid!),
-                                );
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Copied BSSID ${summary.strongestBssid}',
-                                    ),
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-                              },
                             ),
                           ],
                         ),
@@ -343,7 +454,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 ),
                 const SizedBox(height: 10),
 
-                // Network Speed & Latency Section (PB15)
+                // Network Speed & Latency Section
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -355,7 +466,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'INTERNET SPEED & LATENCY (PB15)',
+                        'INTERNET SPEED & LATENCY',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
@@ -399,7 +510,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 ),
                 const SizedBox(height: 10),
 
-                // Manual Community Reports Section (PB05)
+                // Manual Community Reports Section
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -486,122 +597,6 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
     );
   }
 
-  List<Polygon> _buildFloorPolygons(List<CampusRoom> rooms) {
-    final polygons = <Polygon>[
-      // Outer building shell (x: 40..960, y: 40..760)
-      Polygon(
-        points: [
-          _toMapLatLng(40, 40),
-          _toMapLatLng(960, 40),
-          _toMapLatLng(960, 760),
-          _toMapLatLng(40, 760),
-        ],
-        color: const Color(0xFFF8FAFC),
-        borderColor: const Color(0xFF1E293B),
-        borderStrokeWidth: 3.0,
-      ),
-    ];
-
-    for (final room in rooms) {
-      final summary = _roomSummaries[room.id] ?? RoomSignalSummary(room: room);
-      final activeColor = _activeColorForSummary(summary);
-      final isNoData = _isNoDataForSummary(summary);
-      final fillAlpha = isNoData ? (room.isCorridor ? 0.18 : 0.12) : 0.42;
-
-      polygons.add(
-        Polygon(
-          points: [
-            _toMapLatLng(room.left, room.top),
-            _toMapLatLng(room.left + room.width, room.top),
-            _toMapLatLng(room.left + room.width, room.top + room.height),
-            _toMapLatLng(room.left, room.top + room.height),
-          ],
-          color: activeColor.withValues(alpha: fillAlpha),
-          borderColor: const Color(0xFF334155),
-          borderStrokeWidth: 2.0,
-        ),
-      );
-    }
-
-    return polygons;
-  }
-
-  List<Marker> _buildRoomMarkers(List<CampusRoom> rooms) {
-    return rooms.map((room) {
-      final summary = _roomSummaries[room.id] ?? RoomSignalSummary(room: room);
-      final activeColor = _activeColorForSummary(summary);
-      final metricText = _activeBadgeText(summary);
-
-      return Marker(
-        point: _toMapLatLng(room.centerX, room.centerY),
-        width: room.isCorridor ? 98 : 138,
-        height: 58,
-        child: GestureDetector(
-          onTap: () => _showRoomConditionsSheet(summary),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: activeColor, width: 1.5),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x14000000),
-                  blurRadius: 4,
-                  offset: Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  room.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: activeColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        metricText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF334155),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }).toList();
-  }
-
   Widget _buildLegendBar() {
     if (_metricMode == HeatMapMetricMode.speedMbps) {
       return Wrap(
@@ -667,10 +662,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
               const SizedBox(width: 4),
               Text(
                 '${cond.label} (${cond.thresholdLabel})',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Color(0xFF334155),
-                ),
+                style: const TextStyle(fontSize: 11, color: Color(0xFF334155)),
               ),
             ],
           ),
@@ -680,14 +672,21 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final rooms = CampusLayoutCatalog.roomsForFloor(_selectedFloor);
+    final floors = CampusLayoutCatalog.floors;
+    final safeFloor = floors.contains(_selectedFloor)
+        ? _selectedFloor
+        : floors.first;
+    final activeFloorPlan = CampusLayoutCatalog.floorPlanForFloor(safeFloor);
+    _syncCachedFloorPlanMedia(activeFloorPlan);
+
+    final rooms = CampusLayoutCatalog.roomsForFloor(safeFloor);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Top Floor Selector & Dual-Metric Layer Toggle (Signal dBm vs Speed Mbps)
+        // Top Floor Selector & Dual-Metric Layer Toggle (Overflow-Safe)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: const BoxDecoration(
             color: Colors.white,
             border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
@@ -700,45 +699,55 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 color: Color(0xFF2563EB),
               ),
               const SizedBox(width: 6),
-              DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: _selectedFloor,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: safeFloor,
+                    isExpanded: true,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                    ),
+                    items: floors
+                        .map(
+                          (f) => DropdownMenuItem(
+                            value: f,
+                            child: Text(
+                              'CIIT • $f',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() {
+                          _selectedFloor = val;
+                          _isLoading = true;
+                          _highlightedRoomId = null;
+                          _viewerController.value = Matrix4.identity();
+                        });
+                        _refreshRoomSummaries();
+                      }
+                    },
                   ),
-                  items: CampusLayoutCatalog.floors
-                      .map(
-                        (f) => DropdownMenuItem(
-                          value: f,
-                          child: Text('CIIT • $f'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (val) {
-                    if (val != null) {
-                      setState(() {
-                        _selectedFloor = val;
-                        _isLoading = true;
-                      });
-                      _refreshRoomSummaries();
-                    }
-                  },
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 6),
               SegmentedButton<HeatMapMetricMode>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(
                     value: HeatMapMetricMode.signalDbm,
                     label: Text('Signal (dBm)'),
-                    icon: Icon(Icons.wifi, size: 15),
+                    icon: Icon(Icons.wifi, size: 14),
                   ),
                   ButtonSegment(
                     value: HeatMapMetricMode.speedMbps,
                     label: Text('Speed (Mbps)'),
-                    icon: Icon(Icons.speed, size: 15),
+                    icon: Icon(Icons.speed, size: 14),
                   ),
                 ],
                 selected: {_metricMode},
@@ -747,6 +756,10 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 },
                 style: const ButtonStyle(
                   visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+                  ),
                   textStyle: WidgetStatePropertyAll(
                     TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                   ),
@@ -763,24 +776,29 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
           child: _buildLegendBar(),
         ),
 
-        // Interactive Floor Plan Map (`flutter_map` with `CrsSimple`)
+        // Interactive Floor Plan (real Firestore SVG + per-room heat tint)
         Expanded(
           flex: 6,
           child: Stack(
             children: [
-              FlutterMap(
-                options: MapOptions(
-                  crs: const CrsSimple(),
-                  initialCenter: const LatLng(40, 50),
-                  initialZoom: 2.0,
-                  minZoom: 1.0,
-                  maxZoom: 4.0,
-                  onTap: _handleMapTap,
+              Positioned.fill(
+                child: _buildFloorPlanCanvas(activeFloorPlan, rooms),
+              ),
+              Positioned(
+                top: 8,
+                left: 8,
+                child: Material(
+                  color: Colors.white,
+                  shape: const CircleBorder(),
+                  elevation: 2,
+                  child: IconButton(
+                    tooltip: 'Reset view',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.center_focus_strong, size: 20),
+                    onPressed: () =>
+                        _viewerController.value = Matrix4.identity(),
+                  ),
                 ),
-                children: [
-                  PolygonLayer(polygons: _buildFloorPolygons(rooms)),
-                  MarkerLayer(markers: _buildRoomMarkers(rooms)),
-                ],
               ),
               if (_isLoading)
                 const Positioned(
@@ -803,9 +821,9 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
             border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
           ),
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-          child: const Text(
-            'ROOMS ON THIS FLOOR (TAP FOR DETAILS / SCAN / REPORT)',
-            style: TextStyle(
+          child: Text(
+            'ROOMS ON THIS FLOOR (${rooms.length})',
+            style: const TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.5,
@@ -906,6 +924,70 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
       ],
     );
   }
+}
+
+class _RoomTint {
+  final CampusRoom room;
+
+  /// `null` when the room has no measured data (left clear on the map).
+  final Color? color;
+
+  const _RoomTint({required this.room, required this.color});
+}
+
+/// Paints a soft per-room heat tint from real scan aggregates on top of the
+/// uploaded floor plan. Rooms without data stay transparent.
+class _RoomHeatPainter extends CustomPainter {
+  final List<_RoomTint> tints;
+  final String? highlightedRoomId;
+  final bool drawOutlines;
+
+  _RoomHeatPainter({
+    required this.tints,
+    required this.highlightedRoomId,
+    required this.drawOutlines,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final tint in tints) {
+      final room = tint.room;
+      final rect = Rect.fromLTWH(room.left, room.top, room.width, room.height);
+      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(4));
+      final color = tint.color;
+
+      if (color != null) {
+        final peak = room.isCorridor ? 0.34 : 0.48;
+        final edge = room.isCorridor ? 0.14 : 0.20;
+        final fill = Paint()
+          ..shader = RadialGradient(
+            radius: 0.75,
+            colors: [
+              color.withValues(alpha: peak),
+              color.withValues(alpha: edge),
+            ],
+          ).createShader(rect);
+        canvas.drawRRect(rrect, fill);
+      }
+
+      final isHighlighted = room.id == highlightedRoomId;
+      if (isHighlighted || drawOutlines) {
+        final stroke = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isHighlighted ? 4 : 1.5
+          ..color = isHighlighted
+              ? const Color(0xFF2563EB)
+              : const Color(0xFF94A3B8);
+        canvas.drawRRect(rrect, stroke);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RoomHeatPainter old) =>
+      old.tints != tints ||
+      old.highlightedRoomId != highlightedRoomId ||
+      old.drawOutlines != drawOutlines;
 }
 
 class _ConditionPill extends StatelessWidget {

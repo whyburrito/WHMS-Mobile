@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/campus_room.dart';
 import '../services/auth_service.dart';
+import '../services/campus_catalog_service.dart';
 import '../services/sync_service.dart';
 import 'heatmap/mobile_heat_map_screen.dart';
 import 'reporting/manual_report_screen.dart';
@@ -23,6 +24,12 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
   CampusRoom? _activeTargetRoom;
+
+  @override
+  void initState() {
+    super.initState();
+    CampusCatalogService.instance.startSync();
+  }
 
   void _navigateToScanRoom(CampusRoom room) {
     setState(() {

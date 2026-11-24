@@ -9,8 +9,7 @@ import 'speed_test_service.dart';
 import 'wifi_scanner_service.dart';
 import 'sync_service.dart';
 
-/// State snapshot of an ongoing telemetry and throughput collection session
-/// (`PB04` & `PB15`).
+/// State snapshot of an ongoing telemetry and throughput collection session.
 class TelemetrySessionState {
   final bool isActive;
   final bool isTestingSpeed;
@@ -24,6 +23,7 @@ class TelemetrySessionState {
   final int? latestLatencyMs;
   final int totalSamplesCollected;
   final List<WifiScanResult> latestScanResults;
+  final RegisteredAccessPoint? matchedAccessPoint;
   final String? sessionId;
   final String targetRoom;
   final String targetFloor;
@@ -43,6 +43,7 @@ class TelemetrySessionState {
     this.latestLatencyMs,
     required this.totalSamplesCollected,
     required this.latestScanResults,
+    this.matchedAccessPoint,
     this.sessionId,
     this.targetRoom = 'Room 501',
     this.targetFloor = '5th Floor',
@@ -64,6 +65,7 @@ class TelemetrySessionState {
       latestLatencyMs: null,
       totalSamplesCollected: 0,
       latestScanResults: [],
+      matchedAccessPoint: null,
       sessionId: null,
       targetRoom: 'Room 501',
       targetFloor: '5th Floor',
@@ -86,6 +88,8 @@ class TelemetrySessionState {
     bool clearLatency = false,
     int? totalSamplesCollected,
     List<WifiScanResult>? latestScanResults,
+    RegisteredAccessPoint? matchedAccessPoint,
+    bool clearMatchedAp = false,
     String? sessionId,
     String? targetRoom,
     String? targetFloor,
@@ -110,6 +114,9 @@ class TelemetrySessionState {
       totalSamplesCollected:
           totalSamplesCollected ?? this.totalSamplesCollected,
       latestScanResults: latestScanResults ?? this.latestScanResults,
+      matchedAccessPoint: clearMatchedAp
+          ? null
+          : (matchedAccessPoint ?? this.matchedAccessPoint),
       sessionId: sessionId ?? this.sessionId,
       targetRoom: targetRoom ?? this.targetRoom,
       targetFloor: targetFloor ?? this.targetFloor,
@@ -119,7 +126,7 @@ class TelemetrySessionState {
   }
 }
 
-/// Orchestrates user-initiated telemetry and speed-testing sessions (`PB04` & `PB15`).
+/// Orchestrates user-initiated telemetry and speed-testing sessions.
 ///
 /// Strictly adheres to SRS §3.1.1 and §3.2.2 (Battery Optimization & Privacy):
 /// - Scanning is **strictly user-initiated**.
@@ -143,6 +150,7 @@ class TelemetrySessionManager {
   Timer? _sessionTimer;
   Timer? _tickTimer;
   bool _isSampling = false;
+  CampusRoom? _activeSessionRoom;
 
   final _stateController = StreamController<TelemetrySessionState>.broadcast();
   TelemetrySessionState _currentState = TelemetrySessionState.initial();
@@ -171,10 +179,13 @@ class TelemetrySessionManager {
   }
 
   /// Begins a time-boxed telemetry and speed test session for the selected [room].
+  /// If [autoDetectRoom] is true, the strongest registered Access Point discovered
+  /// in the initial sample automatically updates the target room/floor.
   Future<bool> startSession({
     Duration duration = defaultSessionDuration,
     Duration sampleInterval = defaultSampleInterval,
     CampusRoom? room,
+    bool autoDetectRoom = false,
     double? latitude,
     double? longitude,
     String? userId,
@@ -184,9 +195,7 @@ class TelemetrySessionManager {
       return false;
     }
 
-    final targetRoom = room ?? CampusLayoutCatalog.defaultRoom;
-    final xCoord = longitude ?? targetRoom.centerX;
-    final yCoord = latitude ?? targetRoom.centerY;
+    CampusRoom targetRoom = room ?? CampusLayoutCatalog.defaultRoom;
     final resolvedUserId = userId ?? AuthService.instance.userId;
 
     final hasPerms = await _scannerService.hasPermissions();
@@ -206,6 +215,21 @@ class TelemetrySessionManager {
 
     final sessionId = _uuid.v4();
     final connectedInfo = await _scannerService.getCurrentWifiInfo();
+    RegisteredAccessPoint? initialMatchedAp;
+    if (connectedInfo?.bssid != null) {
+      final match = CampusLayoutCatalog.matchBestAccessPoint([
+        connectedInfo!.bssid,
+      ]);
+      if (match != null) {
+        initialMatchedAp = match.ap;
+        if (autoDetectRoom && match.room != null) {
+          targetRoom = match.room!;
+        }
+      }
+    }
+
+    _activeSessionRoom = targetRoom;
+    final hasCustomCoords = latitude != null || longitude != null;
 
     _emit(
       TelemetrySessionState(
@@ -221,6 +245,7 @@ class TelemetrySessionManager {
         latestLatencyMs: _currentState.latestLatencyMs,
         totalSamplesCollected: 0,
         latestScanResults: _currentState.latestScanResults,
+        matchedAccessPoint: initialMatchedAp,
         sessionId: sessionId,
         targetRoom: targetRoom.name,
         targetFloor: targetRoom.floor,
@@ -247,11 +272,12 @@ class TelemetrySessionManager {
       }
     });
 
-    // Run initial sample (with active HTTP speed probe)
+    // Run initial sample (with active HTTP speed probe + optional AP room lock)
     await _executeSample(
       room: targetRoom,
-      x: xCoord,
-      y: yCoord,
+      autoDetectRoom: autoDetectRoom && !hasCustomCoords,
+      x: longitude ?? targetRoom.centerX,
+      y: latitude ?? targetRoom.centerY,
       sessionId: sessionId,
       userId: resolvedUserId,
       runSpeedProbe: true,
@@ -263,10 +289,12 @@ class TelemetrySessionManager {
         timer.cancel();
         return;
       }
+      final activeRoom = _activeSessionRoom ?? targetRoom;
       await _executeSample(
-        room: targetRoom,
-        x: xCoord,
-        y: yCoord,
+        room: activeRoom,
+        autoDetectRoom: false,
+        x: longitude ?? activeRoom.centerX,
+        y: latitude ?? activeRoom.centerY,
         sessionId: sessionId,
         userId: resolvedUserId,
         runSpeedProbe: false,
@@ -279,6 +307,7 @@ class TelemetrySessionManager {
   /// Executes a single immediate scan + speed probe for [room] without running a 30s timer.
   Future<List<WifiScanResult>> performQuickScan({
     CampusRoom? room,
+    bool autoDetectRoom = false,
     String? userId,
   }) async {
     final targetRoom = room ?? CampusLayoutCatalog.defaultRoom;
@@ -300,6 +329,7 @@ class TelemetrySessionManager {
 
     await _executeSample(
       room: targetRoom,
+      autoDetectRoom: autoDetectRoom,
       x: targetRoom.centerX,
       y: targetRoom.centerY,
       sessionId: 'quick-${_uuid.v4().substring(0, 8)}',
@@ -311,10 +341,11 @@ class TelemetrySessionManager {
     return _currentState.latestScanResults;
   }
 
-  /// Executes a single scan cycle, optionally runs the PB15 speed probe,
-  /// writes records to SQLite, and updates state.
+  /// Executes a single scan cycle, optionally runs the speed probe,
+  /// resolves registered AP match, writes records to SQLite, and updates state.
   Future<void> _executeSample({
     required CampusRoom room,
+    required bool autoDetectRoom,
     required double x,
     required double y,
     required String sessionId,
@@ -330,7 +361,7 @@ class TelemetrySessionManager {
           _currentState.copyWith(
             isTestingSpeed: true,
             statusMessage:
-                'Measuring download speed (Mbps), ping (ms), and nearby BSSIDs in ${room.name}...',
+                'Measuring download speed (Mbps), ping (ms), and nearby BSSIDs...',
           ),
         );
       }
@@ -358,6 +389,23 @@ class TelemetrySessionManager {
       final sortedAps = List<WifiScanResult>.from(nearbyAps)
         ..sort((a, b) => b.rssi.compareTo(a.rssi));
 
+      // Attempt to recognize registered Access Point from strongest AP or connected BSSID
+      final candidateBssids = <String>[
+        ...sortedAps.map((ap) => ap.bssid),
+        if (connectedInfo?.bssid != null) connectedInfo!.bssid,
+      ];
+      final matched = CampusLayoutCatalog.matchBestAccessPoint(candidateBssids);
+
+      CampusRoom effectiveRoom = room;
+      double effectiveX = x;
+      double effectiveY = y;
+      if (autoDetectRoom && matched != null && matched.room != null) {
+        effectiveRoom = matched.room!;
+        effectiveX = effectiveRoom.centerX;
+        effectiveY = effectiveRoom.centerY;
+        _activeSessionRoom = effectiveRoom;
+      }
+
       final List<WifiScanRecord> recordsToCache = sortedAps.map((ap) {
         return WifiScanRecord(
           bssid: ap.bssid,
@@ -368,14 +416,14 @@ class TelemetrySessionManager {
           downloadMbps: downloadMbps,
           latencyMs: latencyMs,
           timestamp: now,
-          campus: room.campus,
-          floor: room.floor,
-          room: room.name,
-          floorPlanId: room.floorPlanId,
-          x: x,
-          y: y,
-          latitude: y,
-          longitude: x,
+          campus: effectiveRoom.campus,
+          floor: effectiveRoom.floor,
+          room: effectiveRoom.name,
+          floorPlanId: effectiveRoom.floorPlanId,
+          x: effectiveX,
+          y: effectiveY,
+          latitude: effectiveY,
+          longitude: effectiveX,
           sessionId: sessionId,
           userId: userId,
           isSynced: false,
@@ -403,10 +451,12 @@ class TelemetrySessionManager {
           totalSamplesCollected:
               _currentState.totalSamplesCollected + recordsToCache.length,
           latestScanResults: sortedAps,
-          targetRoom: room.name,
-          targetFloor: room.floor,
+          matchedAccessPoint: matched?.ap,
+          clearMatchedAp: matched == null,
+          targetRoom: effectiveRoom.name,
+          targetFloor: effectiveRoom.floor,
           statusMessage: sortedAps.isNotEmpty
-              ? 'Captured ${sortedAps.length} APs in ${room.name} • ${downloadMbps.toStringAsFixed(1)} Mbps (${latencyMs != null ? "${latencyMs}ms" : "offline"})'
+              ? 'Captured ${sortedAps.length} APs in ${effectiveRoom.name} • ${downloadMbps.toStringAsFixed(1)} Mbps (${latencyMs != null ? "${latencyMs}ms" : "offline"})'
               : 'Speed: ${downloadMbps.toStringAsFixed(1)} Mbps • 0 APs detected.',
           errorMessage: warning,
           clearError: warning == null,
@@ -433,6 +483,7 @@ class TelemetrySessionManager {
     _tickTimer = null;
     _sessionTimer?.cancel();
     _sessionTimer = null;
+    _activeSessionRoom = null;
 
     _emit(
       _currentState.copyWith(
@@ -440,7 +491,7 @@ class TelemetrySessionManager {
         isTestingSpeed: false,
         remaining: Duration.zero,
         statusMessage:
-            'Session finished (${_currentState.totalSamplesCollected} samples cached locally). Syncing...',
+            'Session finished (${_currentState.totalSamplesCollected} samples saved). Syncing...',
       ),
     );
 

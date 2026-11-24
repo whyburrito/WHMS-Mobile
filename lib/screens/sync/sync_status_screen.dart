@@ -4,10 +4,10 @@ import '../../models/wifi_scan_record.dart';
 import '../../services/local_db_helper.dart';
 import '../../services/sync_service.dart';
 
-/// Offline Cache & Synchronization Status Screen (PB10 & PB11 - SRS §3.1.3, §3.3.1).
+/// Offline Cache & Synchronization Status Screen.
 ///
-/// Displays the state of the local SQLite cache, pending upload counts for
-/// both telemetry and manual community reports, network connectivity status,
+/// Displays local storage queues, pending upload counts for
+/// both scans and community reports, network connectivity status,
 /// and a manual "Sync Now" trigger.
 class SyncStatusScreen extends StatefulWidget {
   const SyncStatusScreen({super.key});
@@ -77,24 +77,30 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Row(
-                          children: [
-                            Icon(
-                              Icons.cloud_sync_outlined,
-                              size: 20,
-                              color: Color(0xFF2563EB),
-                            ),
-                            SizedBox(width: 8),
-                            Text(
-                              'OFFLINE-FIRST SYNC ENGINE',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.5,
-                                color: Color(0xFF475569),
+                        const Expanded(
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.cloud_sync_outlined,
+                                size: 20,
+                                color: Color(0xFF2563EB),
                               ),
-                            ),
-                          ],
+                              SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'OFFLINE SYNC STATUS',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.5,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -119,7 +125,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                status.isOnline ? 'ONLINE' : 'OFFLINE CACHE',
+                                status.isOnline ? 'ONLINE' : 'OFFLINE MODE',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
@@ -138,10 +144,10 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                       children: [
                         Expanded(
                           child: _QueueStatCard(
-                            label: 'Pending Telemetry',
+                            label: 'Pending Scans',
                             count: status.pendingTelemetryCount,
                             subtitle:
-                                '${status.totalTelemetryCount} total in SQLite',
+                                '${status.totalTelemetryCount} saved on device',
                             highlight: status.pendingTelemetryCount > 0,
                           ),
                         ),
@@ -151,7 +157,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             label: 'Pending Reports',
                             count: status.pendingReportsCount,
                             subtitle:
-                                '${status.totalReportsCount} total in SQLite',
+                                '${status.totalReportsCount} saved on device',
                             highlight: status.pendingReportsCount > 0,
                           ),
                         ),
@@ -161,13 +167,15 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          status.lastSyncedAt != null
-                              ? 'Last synced at ${_formatTime(status.lastSyncedAt!)} (${status.syncedThisSession} uploaded)'
-                              : 'Waiting for first cloud sync cycle',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
+                        Expanded(
+                          child: Text(
+                            status.lastSyncedAt != null
+                                ? 'Last synced at ${_formatTime(status.lastSyncedAt!)} (${status.syncedThisSession} uploaded)'
+                                : 'Ready to upload when online',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF64748B),
+                            ),
                           ),
                         ),
                         if (status.isSyncing)
@@ -200,7 +208,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                       icon: const Icon(Icons.sync),
                       label: Text(
                         status.isSyncing
-                            ? 'Synchronizing Batches to Firestore...'
+                            ? 'Uploading Pending Data...'
                             : 'Sync Now (${status.totalPending} Pending)',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
@@ -211,23 +219,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
             ),
 
             const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'SQLITE TELEMETRY LOG (${_recentScans.length} RECENT)',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.5,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-                const Text(
-                  'Target collection: telemetry',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                ),
-              ],
+            Text(
+              'RECENT SAVED SCANS (${_recentScans.length})',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+                color: Color(0xFF475569),
+              ),
             ),
             const SizedBox(height: 8),
 
@@ -240,7 +239,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                   border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
                 child: const Text(
-                  'No telemetry records cached yet. Run a scan in the Wi-Fi Scanner tab to populate the local SQLite database.',
+                  'No scans saved yet. Run a scan in the Wi-Fi Scan tab to record signal and speed measurements.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
                 ),

@@ -1,6 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 
-/// Map layer visualization mode (`PB07` & `PB15`).
+/// Map layer visualization mode.
 enum HeatMapMetricMode {
   signalDbm,
   speedMbps,
@@ -103,7 +104,7 @@ enum SignalCondition {
   }
 }
 
-/// Internet download throughput classification (`PB15`) aligned with `whms-web`.
+/// Internet download throughput classification aligned with `whms-web`.
 enum SpeedCondition {
   fast,
   moderate,
@@ -186,11 +187,11 @@ class CampusRoom {
 
   const CampusRoom({
     required this.id,
-    required this.campus,
+    this.campus = 'CIIT Interweave',
     required this.floor,
     required this.floorPlanId,
     required this.name,
-    required this.subtitle,
+    this.subtitle = '',
     required this.left,
     required this.top,
     required this.width,
@@ -207,6 +208,274 @@ class CampusRoom {
   /// Check whether a floor plan point (x, y) falls inside this room's bounds.
   bool containsPoint(double x, double y) {
     return x >= left && x <= (left + width) && y >= top && y <= (top + height);
+  }
+
+  factory CampusRoom.fromMap(
+    Map<String, dynamic> map, {
+    String? fallbackCampus,
+    String? fallbackFloor,
+    String? fallbackFloorPlanId,
+  }) {
+    final name = (map['name'] as String?)?.trim() ?? 'Zone';
+    final rawSubtitle = (map['subtitle'] as String?)?.trim() ?? '';
+    final floor =
+        (map['floor'] as String?)?.trim() ?? fallbackFloor ?? '5th Floor';
+    final floorPlanId = (map['floorPlanId'] as String?)?.trim() ??
+        fallbackFloorPlanId ??
+        'campus-building-fl5';
+    final id = (map['id'] as String?)?.trim() ??
+        '$floorPlanId-${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
+
+    final left = (map['left'] as num?)?.toDouble() ?? 180.0;
+    final top = (map['top'] as num?)?.toDouble() ?? 140.0;
+    final width = (map['width'] as num?)?.toDouble() ?? 280.0;
+    final height = (map['height'] as num?)?.toDouble() ?? 160.0;
+
+    final isCorridor = map['isCorridor'] == true ||
+        name.toLowerCase().contains('hallway') ||
+        name.toLowerCase().contains('corridor');
+
+    return CampusRoom(
+      id: id,
+      campus: (map['campus'] as String?)?.trim().isNotEmpty == true
+          ? (map['campus'] as String).trim()
+          : (fallbackCampus ?? 'CIIT Interweave'),
+      floor: floor,
+      floorPlanId: floorPlanId,
+      name: name,
+      subtitle: rawSubtitle.isNotEmpty ? rawSubtitle : 'Room Zone',
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      isCorridor: isCorridor,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'campus': campus,
+      'floor': floor,
+      'floorPlanId': floorPlanId,
+      'name': name,
+      'subtitle': subtitle,
+      'left': left,
+      'top': top,
+      'width': width,
+      'height': height,
+      'centerX': centerX.round(),
+      'centerY': centerY.round(),
+      'isCorridor': isCorridor,
+    };
+  }
+}
+
+/// Floor plan metadata synchronized from `whms-web` via Firestore `floorPlans/{id}`.
+class CampusFloorPlan {
+  final String id;
+  final String floorPlanId;
+  final String floor;
+  final String name;
+  final String building;
+  final String? fileUrl;
+  final double width;
+  final double height;
+  final bool isBuiltIn;
+  final List<CampusRoom>? customZones;
+
+  const CampusFloorPlan({
+    required this.id,
+    required this.floorPlanId,
+    required this.floor,
+    required this.name,
+    this.building = 'Interweave',
+    this.fileUrl,
+    this.width = 1000.0,
+    this.height = 800.0,
+    this.isBuiltIn = false,
+    this.customZones,
+  });
+
+  String get campusName {
+    final trimmed = building.trim();
+    if (trimmed.isEmpty) return 'CIIT Interweave';
+    if (trimmed.toLowerCase().startsWith('ciit')) return trimmed;
+    return 'CIIT $trimmed';
+  }
+
+  factory CampusFloorPlan.fromMap(
+    Map<String, dynamic> map, {
+    String? docId,
+  }) {
+    final rawId = (docId ?? map['id'] as String?)?.trim() ?? '';
+    final fpId = (map['floorPlanId'] as String?)?.trim().isNotEmpty == true
+        ? (map['floorPlanId'] as String).trim()
+        : (rawId.isNotEmpty ? rawId : 'campus-building-fl5');
+    final floor = (map['floor'] as String?)?.trim().isNotEmpty == true
+        ? (map['floor'] as String).trim()
+        : ((map['floorLabel'] as String?)?.trim().isNotEmpty == true
+              ? (map['floorLabel'] as String).trim()
+              : ((map['name'] as String?)?.trim() ?? fpId));
+    final building = (map['building'] as String?)?.trim().isNotEmpty == true
+        ? (map['building'] as String).trim()
+        : 'Interweave';
+    final name = (map['name'] as String?)?.trim().isNotEmpty == true
+        ? (map['name'] as String).trim()
+        : 'CIIT $building - $floor';
+
+    final rawZones = map['customZones'];
+    List<CampusRoom>? parsedZones;
+    if (rawZones is List) {
+      parsedZones = rawZones
+          .whereType<Map>()
+          .map(
+            (z) => CampusRoom.fromMap(
+              Map<String, dynamic>.from(z),
+              fallbackCampus: building.toLowerCase().startsWith('ciit')
+                  ? building
+                  : 'CIIT $building',
+              fallbackFloor: floor,
+              fallbackFloorPlanId: fpId,
+            ),
+          )
+          .toList();
+    }
+
+    return CampusFloorPlan(
+      id: rawId.isNotEmpty ? rawId : fpId,
+      floorPlanId: fpId,
+      floor: floor,
+      name: name,
+      building: building,
+      fileUrl: (map['fileUrl'] as String?) ??
+          (map['floorPlanUrl'] as String?) ??
+          (map['imageUrl'] as String?),
+      width: (map['width'] as num?)?.toDouble() ??
+          (map['widthPx'] as num?)?.toDouble() ??
+          1000.0,
+      height: (map['height'] as num?)?.toDouble() ??
+          (map['heightPx'] as num?)?.toDouble() ??
+          800.0,
+      isBuiltIn: map['isBuiltIn'] == true,
+      customZones: parsedZones,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'floorPlanId': floorPlanId,
+      'floor': floor,
+      'name': name,
+      'building': building,
+      if (fileUrl != null) 'fileUrl': fileUrl,
+      'width': width,
+      'height': height,
+      'isBuiltIn': isBuiltIn,
+      if (customZones != null)
+        'customZones': customZones!.map((r) => r.toMap()).toList(),
+    };
+  }
+
+  String toJson() => jsonEncode(toMap());
+
+  CampusFloorPlan mergeWith(CampusFloorPlan override) {
+    return CampusFloorPlan(
+      id: id,
+      floorPlanId: override.floorPlanId.isNotEmpty
+          ? override.floorPlanId
+          : floorPlanId,
+      floor: override.floor.isNotEmpty ? override.floor : floor,
+      name: override.name.isNotEmpty ? override.name : name,
+      building: override.building.isNotEmpty ? override.building : building,
+      fileUrl: override.fileUrl ?? fileUrl,
+      width: override.width > 0 ? override.width : width,
+      height: override.height > 0 ? override.height : height,
+      isBuiltIn: isBuiltIn,
+      customZones: override.customZones ?? customZones,
+    );
+  }
+}
+
+/// Registered Campus Access Point managed from `whms-web` (`access_points/{bssid}`).
+class RegisteredAccessPoint {
+  final String bssid;
+  final String label;
+  final String ssid;
+  final String floor;
+  final String floorPlanId;
+  final String room;
+  final double x;
+  final double y;
+  final String status; // 'active' | 'inactive' | 'faulty'
+  final int? frequency;
+  final int? peakRssi;
+
+  const RegisteredAccessPoint({
+    required this.bssid,
+    required this.label,
+    this.ssid = 'Student_CIIT',
+    required this.floor,
+    required this.floorPlanId,
+    required this.room,
+    required this.x,
+    required this.y,
+    this.status = 'active',
+    this.frequency,
+    this.peakRssi,
+  });
+
+  bool get isActive => status.toLowerCase() == 'active';
+
+  factory RegisteredAccessPoint.fromMap(
+    Map<String, dynamic> map, {
+    String? docId,
+  }) {
+    final rawBssid =
+        (map['bssid'] as String?) ?? docId ?? '';
+    final normalizedBssid = rawBssid.trim().toLowerCase();
+    final floorPlanId =
+        (map['floorPlanId'] as String?)?.trim().isNotEmpty == true
+            ? (map['floorPlanId'] as String).trim()
+            : 'campus-building-fl5';
+    final floor = (map['floor'] as String?)?.trim().isNotEmpty == true
+        ? (map['floor'] as String).trim()
+        : CampusLayoutCatalog.floorNameForPlanId(floorPlanId);
+
+    return RegisteredAccessPoint(
+      bssid: normalizedBssid,
+      label: (map['label'] as String?)?.trim().isNotEmpty == true
+          ? (map['label'] as String).trim()
+          : normalizedBssid,
+      ssid: (map['ssid'] as String?)?.trim().isNotEmpty == true
+          ? (map['ssid'] as String).trim()
+          : 'Student_CIIT',
+      floor: floor,
+      floorPlanId: floorPlanId,
+      room: (map['room'] as String?)?.trim() ?? '',
+      x: (map['x'] as num?)?.toDouble() ?? 500.0,
+      y: (map['y'] as num?)?.toDouble() ?? 400.0,
+      status: (map['status'] as String?)?.trim().toLowerCase() ?? 'active',
+      frequency: (map['frequency'] as num?)?.toInt(),
+      peakRssi: (map['peakRssi'] as num?)?.toInt(),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'bssid': bssid,
+      'label': label,
+      'ssid': ssid,
+      'floor': floor,
+      'floorPlanId': floorPlanId,
+      'room': room,
+      'x': x,
+      'y': y,
+      'status': status,
+      if (frequency != null) 'frequency': frequency,
+      if (peakRssi != null) 'peakRssi': peakRssi,
+    };
   }
 }
 
@@ -254,264 +523,704 @@ class RoomSignalSummary {
     return SignalCondition.noData;
   }
 
-  /// Overall internet speed condition derived from average download Mbps (`PB15`).
+  /// Overall internet speed condition derived from average download Mbps.
   SpeedCondition get speedCondition {
     return SpeedCondition.fromMbps(averageDownloadMbps);
   }
 }
 
-/// Built-in CIIT campus floor and room geometry matching `sample-floor-plan.svg`
-/// (`width: 1000`, `height: 800`, `floorPlanId: 'campus-building-fl5'`).
-class CampusLayoutCatalog {
+/// Live CIIT Interweave campus layout, floor plans (`fl1`–`fl7`), room zones,
+/// and registered Access Points synchronized with Cloud Firestore and backed
+/// by offline built-in + SQLite fallbacks.
+class CampusLayoutCatalog extends ChangeNotifier {
+  CampusLayoutCatalog._internal() {
+    _rebuildMergedState();
+  }
+
+  static final CampusLayoutCatalog instance = CampusLayoutCatalog._internal();
+
   static const double floorPlanWidth = 1000.0;
   static const double floorPlanHeight = 800.0;
 
-  static const List<String> campuses = ['CIIT Main Campus'];
+  static const List<String> campuses = ['CIIT Interweave'];
 
-  static const Map<String, String> floorPlanIdsByFloor = {
-    '4th Floor': 'campus-building-fl4',
-    '5th Floor': 'campus-building-fl5',
-    '6th Floor': 'campus-building-fl6',
-  };
-
-  static List<String> get floors => floorPlanIdsByFloor.keys.toList();
-
-  static const List<CampusRoom> allRooms = [
-    // -------------------------------------------------------------------------
-    // 5th Floor (Matches whms-web/public/sample-floor-plan.svg)
-    // -------------------------------------------------------------------------
-    CampusRoom(
-      id: 'fl5-room-501',
-      campus: 'CIIT Main Campus',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Room 501',
-      subtitle: 'Lecture Hall (50 seats)',
-      left: 40,
-      top: 40,
-      width: 300,
-      height: 220,
+  /// Built-in 7-floor definitions matching `whms-web/src/data/scoutedCampusData.js`.
+  static const List<CampusFloorPlan> builtInFloorPlans = [
+    CampusFloorPlan(
+      id: 'campus-building-fl1',
+      floorPlanId: 'campus-building-fl1',
+      floor: '1st Floor',
+      name: 'CIIT Interweave - 1st Floor',
+      building: 'Interweave',
+      isBuiltIn: true,
     ),
-    CampusRoom(
-      id: 'fl5-server-noc',
-      campus: 'CIIT Main Campus',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Server & Network NOC',
-      subtitle: 'Primary Distribution Frame',
-      left: 40,
-      top: 260,
-      width: 300,
-      height: 240,
+    CampusFloorPlan(
+      id: 'campus-building-fl2',
+      floorPlanId: 'campus-building-fl2',
+      floor: '2nd Floor',
+      name: 'CIIT Interweave - 2nd Floor',
+      building: 'Interweave',
+      isBuiltIn: true,
     ),
-    CampusRoom(
-      id: 'fl5-comp-lab-1',
-      campus: 'CIIT Main Campus',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Computer Lab 1',
-      subtitle: 'High Density Workstations',
-      left: 40,
-      top: 500,
-      width: 300,
-      height: 260,
+    CampusFloorPlan(
+      id: 'campus-building-fl3',
+      floorPlanId: 'campus-building-fl3',
+      floor: '3rd Floor',
+      name: 'CIIT Interweave - 3rd Floor',
+      building: 'Interweave',
+      isBuiltIn: true,
     ),
-    CampusRoom(
-      id: 'fl5-main-corridor',
-      campus: 'CIIT Main Campus',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Main Corridor',
-      subtitle: 'Central Hallway',
-      left: 340,
-      top: 40,
-      width: 120,
-      height: 720,
-      isCorridor: true,
-    ),
-    CampusRoom(
-      id: 'fl5-comp-lab-2',
-      campus: 'CIIT Main Campus',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Computer Lab 2 & Innovation Hub',
-      subtitle: 'Testing & Robotics Studio',
-      left: 460,
-      top: 40,
-      width: 500,
-      height: 340,
-    ),
-    CampusRoom(
-      id: 'fl5-faculty-lounge',
-      campus: 'CIIT Main Campus',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Faculty Lounge',
-      subtitle: 'Staff Workstations',
-      left: 460,
-      top: 380,
-      width: 250,
-      height: 380,
-    ),
-    CampusRoom(
-      id: 'fl5-conference-502',
-      campus: 'CIIT Main Campus',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Conference 502',
-      subtitle: 'Executive Meeting Room',
-      left: 710,
-      top: 380,
-      width: 250,
-      height: 380,
-    ),
-
-    // -------------------------------------------------------------------------
-    // 4th Floor
-    // -------------------------------------------------------------------------
-    CampusRoom(
-      id: 'fl4-room-401',
-      campus: 'CIIT Main Campus',
-      floor: '4th Floor',
+    CampusFloorPlan(
+      id: 'campus-building-fl4',
       floorPlanId: 'campus-building-fl4',
-      name: 'Room 401',
-      subtitle: 'Multimedia Arts Studio',
-      left: 40,
-      top: 40,
-      width: 300,
-      height: 240,
-    ),
-    CampusRoom(
-      id: 'fl4-room-402',
-      campus: 'CIIT Main Campus',
       floor: '4th Floor',
-      floorPlanId: 'campus-building-fl4',
-      name: 'Room 402',
-      subtitle: 'Animation & Drawing Lab',
-      left: 40,
-      top: 280,
-      width: 300,
-      height: 240,
+      name: 'CIIT Interweave - 4th Floor',
+      building: 'Interweave',
+      isBuiltIn: true,
     ),
-    CampusRoom(
-      id: 'fl4-library',
-      campus: 'CIIT Main Campus',
-      floor: '4th Floor',
-      floorPlanId: 'campus-building-fl4',
-      name: 'Learning Resource Center',
-      subtitle: 'Campus Library & Study Zone',
-      left: 40,
-      top: 520,
-      width: 300,
-      height: 240,
+    CampusFloorPlan(
+      id: 'campus-building-fl5',
+      floorPlanId: 'campus-building-fl5',
+      floor: '5th Floor',
+      name: 'CIIT Interweave - 5th Floor',
+      building: 'Interweave',
+      isBuiltIn: true,
     ),
-    CampusRoom(
-      id: 'fl4-main-corridor',
-      campus: 'CIIT Main Campus',
-      floor: '4th Floor',
-      floorPlanId: 'campus-building-fl4',
-      name: '4F Main Corridor',
-      subtitle: 'Central Hallway',
-      left: 340,
-      top: 40,
-      width: 120,
-      height: 720,
-      isCorridor: true,
-    ),
-    CampusRoom(
-      id: 'fl4-mac-lab',
-      campus: 'CIIT Main Campus',
-      floor: '4th Floor',
-      floorPlanId: 'campus-building-fl4',
-      name: 'Mac Design Lab',
-      subtitle: 'Digital Media Workstations',
-      left: 460,
-      top: 40,
-      width: 500,
-      height: 360,
-    ),
-    CampusRoom(
-      id: 'fl4-student-lounge',
-      campus: 'CIIT Main Campus',
-      floor: '4th Floor',
-      floorPlanId: 'campus-building-fl4',
-      name: 'Student Collaboration Hub',
-      subtitle: 'Open Study Area',
-      left: 460,
-      top: 400,
-      width: 500,
-      height: 360,
-    ),
-
-    // -------------------------------------------------------------------------
-    // 6th Floor
-    // -------------------------------------------------------------------------
-    CampusRoom(
-      id: 'fl6-room-601',
-      campus: 'CIIT Main Campus',
-      floor: '6th Floor',
+    CampusFloorPlan(
+      id: 'campus-building-fl6',
       floorPlanId: 'campus-building-fl6',
-      name: 'Room 601',
-      subtitle: 'Software Engineering Lecture Room',
-      left: 40,
-      top: 40,
-      width: 300,
-      height: 360,
-    ),
-    CampusRoom(
-      id: 'fl6-room-602',
-      campus: 'CIIT Main Campus',
       floor: '6th Floor',
-      floorPlanId: 'campus-building-fl6',
-      name: 'Room 602',
-      subtitle: 'Game Development Lab',
-      left: 40,
-      top: 400,
-      width: 300,
-      height: 360,
+      name: 'CIIT Interweave - 6th Floor',
+      building: 'Interweave',
+      isBuiltIn: true,
     ),
-    CampusRoom(
-      id: 'fl6-main-corridor',
-      campus: 'CIIT Main Campus',
-      floor: '6th Floor',
-      floorPlanId: 'campus-building-fl6',
-      name: '6F Main Corridor',
-      subtitle: 'Central Hallway',
-      left: 340,
-      top: 40,
-      width: 120,
-      height: 720,
-      isCorridor: true,
-    ),
-    CampusRoom(
-      id: 'fl6-auditorium',
-      campus: 'CIIT Main Campus',
-      floor: '6th Floor',
-      floorPlanId: 'campus-building-fl6',
-      name: 'Multi-Purpose Hall',
-      subtitle: 'Events & Assembly Area',
-      left: 460,
-      top: 40,
-      width: 500,
-      height: 720,
+    CampusFloorPlan(
+      id: 'campus-building-fl7',
+      floorPlanId: 'campus-building-fl7',
+      floor: '7th Floor',
+      name: 'CIIT Interweave - 7th Floor',
+      building: 'Interweave',
+      isBuiltIn: true,
     ),
   ];
 
+  /// Built-in 7-floor CIIT Interweave room & hallway bounds (`1000 x 800` SVG grid).
+  static const List<CampusRoom> builtInRooms = [
+    // 1st Floor (campus-building-fl1)
+    CampusRoom(
+      id: 'fl1-garage',
+      campus: 'CIIT Interweave',
+      floor: '1st Floor',
+      floorPlanId: 'campus-building-fl1',
+      name: 'Garage',
+      subtitle: 'Ground Floor Parking & Exterior Entry',
+      left: 180,
+      top: 140,
+      width: 290,
+      height: 630,
+    ),
+    CampusRoom(
+      id: 'fl1-lobby',
+      campus: 'CIIT Interweave',
+      floor: '1st Floor',
+      floorPlanId: 'campus-building-fl1',
+      name: '1st Floor - Lobby',
+      subtitle: 'Main Entrance & Security Concourse',
+      left: 470,
+      top: 140,
+      width: 350,
+      height: 630,
+    ),
+
+    // 2nd Floor (campus-building-fl2)
+    CampusRoom(
+      id: 'fl2-reception',
+      campus: 'CIIT Interweave',
+      floor: '2nd Floor',
+      floorPlanId: 'campus-building-fl2',
+      name: '2nd Floor - Reception',
+      subtitle: 'Front Desk & Waiting Lounge',
+      left: 470,
+      top: 450,
+      width: 350,
+      height: 320,
+    ),
+    CampusRoom(
+      id: 'fl2-lib-right',
+      campus: 'CIIT Interweave',
+      floor: '2nd Floor',
+      floorPlanId: 'campus-building-fl2',
+      name: '2nd Floor - Library Right Wing',
+      subtitle: 'Main Reading & Study Area',
+      left: 535,
+      top: 140,
+      width: 285,
+      height: 310,
+    ),
+    CampusRoom(
+      id: 'fl2-lib-cubicle',
+      campus: 'CIIT Interweave',
+      floor: '2nd Floor',
+      floorPlanId: 'campus-building-fl2',
+      name: '2nd Floor - Library (Private Cubicle)',
+      subtitle: 'Individual Focus Study Pods',
+      left: 180,
+      top: 450,
+      width: 290,
+      height: 320,
+    ),
+    CampusRoom(
+      id: 'fl2-lib-left',
+      campus: 'CIIT Interweave',
+      floor: '2nd Floor',
+      floorPlanId: 'campus-building-fl2',
+      name: '2nd Floor - Library Left Wing',
+      subtitle: 'Archive & Quiet Study Wing',
+      left: 180,
+      top: 140,
+      width: 290,
+      height: 310,
+    ),
+
+    // 3rd Floor (campus-building-fl3)
+    CampusRoom(
+      id: 'fl3-datacenter-hall',
+      campus: 'CIIT Interweave',
+      floor: '3rd Floor',
+      floorPlanId: 'campus-building-fl3',
+      name: '3rd Floor - Data Center and Bathroom Hallway',
+      subtitle: 'Server Core & North Restroom Corridor',
+      left: 180,
+      top: 140,
+      width: 290,
+      height: 310,
+      isCorridor: true,
+    ),
+    CampusRoom(
+      id: 'fl3-gaming',
+      campus: 'CIIT Interweave',
+      floor: '3rd Floor',
+      floorPlanId: 'campus-building-fl3',
+      name: '3rd Floor - Gaming Area',
+      subtitle: 'Student Recreation & Esports Lounge',
+      left: 535,
+      top: 140,
+      width: 285,
+      height: 310,
+    ),
+    CampusRoom(
+      id: 'fl3-meeting-hall',
+      campus: 'CIIT Interweave',
+      floor: '3rd Floor',
+      floorPlanId: 'campus-building-fl3',
+      name: '3rd Floor - Meeting Rooms Hallway',
+      subtitle: 'Conference & Collaboration Corridor',
+      left: 180,
+      top: 450,
+      width: 640,
+      height: 320,
+      isCorridor: true,
+    ),
+
+    // 4th Floor (campus-building-fl4)
+    CampusRoom(
+      id: 'fl4-room-401',
+      campus: 'CIIT Interweave',
+      floor: '4th Floor',
+      floorPlanId: 'campus-building-fl4',
+      name: 'Room 401',
+      subtitle: 'Lecture Classroom 401',
+      left: 180,
+      top: 140,
+      width: 290,
+      height: 630,
+    ),
+    CampusRoom(
+      id: 'fl4-room-402-403-hall',
+      campus: 'CIIT Interweave',
+      floor: '4th Floor',
+      floorPlanId: 'campus-building-fl4',
+      name: 'Room 402, 403 - Hallway',
+      subtitle: 'Classrooms 402 & 403 Main Corridor',
+      left: 470,
+      top: 140,
+      width: 350,
+      height: 630,
+      isCorridor: true,
+    ),
+
+    // 5th Floor (campus-building-fl5)
+    CampusRoom(
+      id: 'fl5-room-501',
+      campus: 'CIIT Interweave',
+      floor: '5th Floor',
+      floorPlanId: 'campus-building-fl5',
+      name: 'Room 501',
+      subtitle: 'Computer Laboratory (Bottom-Right Wing)',
+      left: 535,
+      top: 610,
+      width: 285,
+      height: 160,
+    ),
+    CampusRoom(
+      id: 'fl5-room-502',
+      campus: 'CIIT Interweave',
+      floor: '5th Floor',
+      floorPlanId: 'campus-building-fl5',
+      name: 'Room 502',
+      subtitle: 'Lecture Hall (Bottom-Left Wing)',
+      left: 180,
+      top: 610,
+      width: 290,
+      height: 160,
+    ),
+    CampusRoom(
+      id: 'fl5-room-503',
+      campus: 'CIIT Interweave',
+      floor: '5th Floor',
+      floorPlanId: 'campus-building-fl5',
+      name: 'Room 503',
+      subtitle: 'Computer Laboratory (Lower-Middle Left)',
+      left: 180,
+      top: 450,
+      width: 290,
+      height: 160,
+    ),
+    CampusRoom(
+      id: 'fl5-room-504',
+      campus: 'CIIT Interweave',
+      floor: '5th Floor',
+      floorPlanId: 'campus-building-fl5',
+      name: 'Room 504',
+      subtitle: 'Lecture Room (Upper-Middle Left)',
+      left: 180,
+      top: 295,
+      width: 290,
+      height: 155,
+    ),
+    CampusRoom(
+      id: 'fl5-room-505',
+      campus: 'CIIT Interweave',
+      floor: '5th Floor',
+      floorPlanId: 'campus-building-fl5',
+      name: 'Room 505',
+      subtitle: 'Lecture Room (Top-Left Wing)',
+      left: 180,
+      top: 140,
+      width: 290,
+      height: 155,
+    ),
+    CampusRoom(
+      id: 'fl5-room-505-507-hall',
+      campus: 'CIIT Interweave',
+      floor: '5th Floor',
+      floorPlanId: 'campus-building-fl5',
+      name: 'Room 505, 507 - Hallway',
+      subtitle: '5th Floor Upper Main Corridor',
+      left: 470,
+      top: 140,
+      width: 65,
+      height: 270,
+      isCorridor: true,
+    ),
+    CampusRoom(
+      id: 'fl5-room-506',
+      campus: 'CIIT Interweave',
+      floor: '5th Floor',
+      floorPlanId: 'campus-building-fl5',
+      name: 'Room 506',
+      subtitle: 'Upper Meeting / Lecture Room (Top-Right)',
+      left: 535,
+      top: 140,
+      width: 285,
+      height: 135,
+    ),
+    CampusRoom(
+      id: 'fl5-room-507',
+      campus: 'CIIT Interweave',
+      floor: '5th Floor',
+      floorPlanId: 'campus-building-fl5',
+      name: 'Room 507',
+      subtitle: 'Lower Meeting / Lecture Room (Top-Right)',
+      left: 535,
+      top: 275,
+      width: 285,
+      height: 135,
+    ),
+
+    // 6th Floor (campus-building-fl6)
+    CampusRoom(
+      id: 'fl6-601-inside',
+      campus: 'CIIT Interweave',
+      floor: '6th Floor',
+      floorPlanId: 'campus-building-fl6',
+      name: 'Room 601 - Inside',
+      subtitle: 'Software Engineering Lab 601 (Bottom-Right)',
+      left: 535,
+      top: 610,
+      width: 285,
+      height: 160,
+    ),
+    CampusRoom(
+      id: 'fl6-601-602-hall',
+      campus: 'CIIT Interweave',
+      floor: '6th Floor',
+      floorPlanId: 'campus-building-fl6',
+      name: 'Room 601, 602 - Hallway',
+      subtitle: 'Bottom Entry Corridor Between 601 & 602',
+      left: 470,
+      top: 610,
+      width: 65,
+      height: 160,
+      isCorridor: true,
+    ),
+    CampusRoom(
+      id: 'fl6-602-inside',
+      campus: 'CIIT Interweave',
+      floor: '6th Floor',
+      floorPlanId: 'campus-building-fl6',
+      name: 'Room 602 - Inside',
+      subtitle: 'Multimedia & Design Lab 602 (Bottom-Left)',
+      left: 180,
+      top: 610,
+      width: 290,
+      height: 160,
+    ),
+    CampusRoom(
+      id: 'fl6-603',
+      campus: 'CIIT Interweave',
+      floor: '6th Floor',
+      floorPlanId: 'campus-building-fl6',
+      name: 'Room 603',
+      subtitle: 'Computer Laboratory 603 (Lower-Middle Left)',
+      left: 180,
+      top: 450,
+      width: 290,
+      height: 160,
+    ),
+    CampusRoom(
+      id: 'fl6-603-hall',
+      campus: 'CIIT Interweave',
+      floor: '6th Floor',
+      floorPlanId: 'campus-building-fl6',
+      name: 'Room 603 - Hallway (just outside the room)',
+      subtitle: 'Lobby Corridor Outside Lab 603',
+      left: 470,
+      top: 450,
+      width: 175,
+      height: 160,
+      isCorridor: true,
+    ),
+    CampusRoom(
+      id: 'fl6-604-605-606',
+      campus: 'CIIT Interweave',
+      floor: '6th Floor',
+      floorPlanId: 'campus-building-fl6',
+      name: 'Room 604, 605, 606',
+      subtitle: 'Upper West & Upper-Right Labs 604–606',
+      left: 180,
+      top: 140,
+      width: 640,
+      height: 270,
+    ),
+    CampusRoom(
+      id: 'fl6-607',
+      campus: 'CIIT Interweave',
+      floor: '6th Floor',
+      floorPlanId: 'campus-building-fl6',
+      name: 'Room 607',
+      subtitle: 'Lower Meeting / Wing Room 607 (Top-Right)',
+      left: 535,
+      top: 275,
+      width: 285,
+      height: 135,
+    ),
+
+    // 7th Floor (campus-building-fl7)
+    CampusRoom(
+      id: 'fl7-right-side',
+      campus: 'CIIT Interweave',
+      floor: '7th Floor',
+      floorPlanId: 'campus-building-fl7',
+      name: '7th Floor - Right Side',
+      subtitle: 'Gymnasium East Court',
+      left: 535,
+      top: 140,
+      width: 285,
+      height: 310,
+    ),
+    CampusRoom(
+      id: 'fl7-facilities',
+      campus: 'CIIT Interweave',
+      floor: '7th Floor',
+      floorPlanId: 'campus-building-fl7',
+      name: '7th Floor - Facilities Department (left side)',
+      subtitle: 'Campus Operations & Facilities Office',
+      left: 180,
+      top: 140,
+      width: 290,
+      height: 310,
+    ),
+    CampusRoom(
+      id: 'fl7-bleachers',
+      campus: 'CIIT Interweave',
+      floor: '7th Floor',
+      floorPlanId: 'campus-building-fl7',
+      name: 'Bleachers - Right Side',
+      subtitle: 'East Spectator Seating Zone',
+      left: 535,
+      top: 450,
+      width: 285,
+      height: 320,
+    ),
+    CampusRoom(
+      id: 'fl7-bathroom-side',
+      campus: 'CIIT Interweave',
+      floor: '7th Floor',
+      floorPlanId: 'campus-building-fl7',
+      name: '7th Floor - Bathroom Side',
+      subtitle: 'West Restroom & Utility Side',
+      left: 180,
+      top: 450,
+      width: 290,
+      height: 320,
+    ),
+  ];
+
+  List<CampusFloorPlan> _syncedFloorPlanOverrides = const [];
+  List<RegisteredAccessPoint> _syncedAccessPoints = const [];
+
+  List<CampusFloorPlan> _mergedFloorPlans = const [];
+  List<CampusRoom> _mergedRooms = const [];
+  List<RegisteredAccessPoint> _mergedAccessPoints = const [];
+  Map<String, RegisteredAccessPoint> _apByBssid = const {};
+
+  void _rebuildMergedState() {
+    final overrideById = <String, CampusFloorPlan>{};
+    for (final fp in _syncedFloorPlanOverrides) {
+      overrideById[fp.id] = fp;
+      overrideById[fp.floorPlanId] = fp;
+    }
+
+    final builtInIds = builtInFloorPlans.map((f) => f.id).toSet();
+
+    final mergedPlans = <CampusFloorPlan>[
+      for (final builtIn in builtInFloorPlans)
+        overrideById[builtIn.id] != null
+            ? builtIn.mergeWith(overrideById[builtIn.id]!)
+            : builtIn,
+    ];
+
+    for (final custom in _syncedFloorPlanOverrides) {
+      if (!builtInIds.contains(custom.id) &&
+          !builtInIds.contains(custom.floorPlanId)) {
+        mergedPlans.add(custom);
+      }
+    }
+
+    final mergedRoomList = <CampusRoom>[];
+    for (final plan in mergedPlans) {
+      if (plan.customZones != null) {
+        mergedRoomList.addAll(
+          plan.customZones!.map(
+            (z) => CampusRoom(
+              id: z.id,
+              campus: z.campus,
+              floor: plan.floor,
+              floorPlanId: plan.floorPlanId,
+              name: z.name,
+              subtitle: z.subtitle,
+              left: z.left,
+              top: z.top,
+              width: z.width,
+              height: z.height,
+              isCorridor: z.isCorridor,
+            ),
+          ),
+        );
+      } else {
+        mergedRoomList.addAll(
+          builtInRooms.where((r) => r.floorPlanId == plan.floorPlanId),
+        );
+      }
+    }
+
+    // Registered Access Points come strictly from Cloud Firestore (or its local cache)
+    final apMap = <String, RegisteredAccessPoint>{};
+    for (final ap in _syncedAccessPoints) {
+      if (ap.bssid.isNotEmpty) {
+        apMap[ap.bssid.toLowerCase()] = ap;
+      }
+    }
+
+    _mergedFloorPlans = List.unmodifiable(mergedPlans);
+    _mergedRooms = List.unmodifiable(mergedRoomList);
+    _apByBssid = Map.unmodifiable(apMap);
+    _mergedAccessPoints = List.unmodifiable(apMap.values.toList());
+  }
+
+  /// Apply cached or live Firestore floor plans & access points to the catalog.
+  void applySyncedCatalog({
+    List<CampusFloorPlan>? floorPlans,
+    List<RegisteredAccessPoint>? accessPoints,
+  }) {
+    bool changed = false;
+    if (floorPlans != null) {
+      _syncedFloorPlanOverrides = floorPlans;
+      changed = true;
+    }
+    if (accessPoints != null) {
+      _syncedAccessPoints = accessPoints;
+      changed = true;
+    }
+    if (changed) {
+      _rebuildMergedState();
+      notifyListeners();
+    }
+  }
+
+  /// Reset to built-in defaults (useful in unit tests).
+  void resetToBuiltIn() {
+    _syncedFloorPlanOverrides = const [];
+    _syncedAccessPoints = const [];
+    _rebuildMergedState();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Static convenience accessors backed by live merged singleton state
+  // ---------------------------------------------------------------------------
+
+  static List<CampusFloorPlan> get floorPlans => instance._mergedFloorPlans;
+
+  static Map<String, String> get floorPlanIdsByFloor => {
+        for (final fp in instance._mergedFloorPlans) fp.floor: fp.floorPlanId,
+      };
+
+  static List<String> get floors =>
+      instance._mergedFloorPlans.map((fp) => fp.floor).toList();
+
+  static List<CampusRoom> get allRooms => instance._mergedRooms;
+
+  static List<RegisteredAccessPoint> get accessPoints =>
+      instance._mergedAccessPoints;
+
+  static String floorNameForPlanId(String floorPlanId) {
+    for (final fp in instance._mergedFloorPlans) {
+      if (fp.floorPlanId == floorPlanId || fp.id == floorPlanId) {
+        return fp.floor;
+      }
+    }
+    return '5th Floor';
+  }
+
+  static CampusFloorPlan? floorPlanById(String floorPlanId) {
+    for (final fp in instance._mergedFloorPlans) {
+      if (fp.floorPlanId == floorPlanId || fp.id == floorPlanId) {
+        return fp;
+      }
+    }
+    return null;
+  }
+
+  static CampusFloorPlan? floorPlanForFloor(String floor) {
+    for (final fp in instance._mergedFloorPlans) {
+      if (fp.floor == floor) return fp;
+    }
+    return null;
+  }
+
   static List<CampusRoom> roomsForFloor(String floor) {
-    return allRooms.where((r) => r.floor == floor).toList();
+    return instance._mergedRooms.where((r) => r.floor == floor).toList();
+  }
+
+  static List<CampusRoom> roomsForFloorPlan(String floorPlanId) {
+    return instance._mergedRooms
+        .where((r) => r.floorPlanId == floorPlanId)
+        .toList();
+  }
+
+  static List<RegisteredAccessPoint> accessPointsForFloorPlan(
+    String floorPlanId, {
+    bool includeInactive = true,
+  }) {
+    return instance._mergedAccessPoints.where((ap) {
+      if (ap.floorPlanId != floorPlanId) return false;
+      return includeInactive || ap.isActive;
+    }).toList();
   }
 
   static CampusRoom? findRoom({
     required String floor,
     required String roomName,
   }) {
-    for (final room in allRooms) {
-      if (room.floor == floor && room.name == roomName) {
+    final normalized = roomName.trim().toLowerCase();
+    for (final room in instance._mergedRooms) {
+      if (room.floor == floor && room.name.trim().toLowerCase() == normalized) {
         return room;
       }
     }
     return null;
   }
 
-  static CampusRoom get defaultRoom => allRooms.first;
+  static RegisteredAccessPoint? findAccessPointByBssid(String? bssid) {
+    if (bssid == null || bssid.trim().isEmpty) return null;
+    return instance._apByBssid[bssid.trim().toLowerCase()];
+  }
+
+  /// Given BSSIDs sorted strongest-first, returns the first matching registered
+  /// Access Point (preferring active APs) along with its resolved [CampusRoom].
+  static ({RegisteredAccessPoint ap, CampusRoom? room})? matchBestAccessPoint(
+    Iterable<String> bssidsStrongestFirst,
+  ) {
+    RegisteredAccessPoint? fallbackInactive;
+    for (final raw in bssidsStrongestFirst) {
+      final ap = findAccessPointByBssid(raw);
+      if (ap == null) continue;
+      if (ap.isActive) {
+        return (ap: ap, room: resolveRoomForAccessPoint(ap));
+      }
+      fallbackInactive ??= ap;
+    }
+    if (fallbackInactive != null) {
+      return (
+        ap: fallbackInactive,
+        room: resolveRoomForAccessPoint(fallbackInactive),
+      );
+    }
+    return null;
+  }
+
+  static CampusRoom? resolveRoomForAccessPoint(RegisteredAccessPoint ap) {
+    // 1. Exact name match on the same floorPlanId
+    for (final room in instance._mergedRooms) {
+      if (room.floorPlanId == ap.floorPlanId &&
+          room.name.trim().toLowerCase() == ap.room.trim().toLowerCase()) {
+        return room;
+      }
+    }
+    // 2. Spatial point containment fallback
+    for (final room in instance._mergedRooms) {
+      if (room.floorPlanId == ap.floorPlanId &&
+          room.containsPoint(ap.x, ap.y)) {
+        return room;
+      }
+    }
+    // 3. First room on that floor
+    final floorRooms = roomsForFloorPlan(ap.floorPlanId);
+    return floorRooms.isNotEmpty ? floorRooms.first : null;
+  }
+
+  static CampusRoom get defaultRoom {
+    for (final room in instance._mergedRooms) {
+      if (room.floorPlanId == 'campus-building-fl5' &&
+          room.name == 'Room 501') {
+        return room;
+      }
+    }
+    if (instance._mergedRooms.isNotEmpty) {
+      return instance._mergedRooms.first;
+    }
+    return builtInRooms.first;
+  }
 }
