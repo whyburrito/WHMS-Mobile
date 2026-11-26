@@ -184,6 +184,7 @@ class CampusRoom {
   final double width;
   final double height;
   final bool isCorridor;
+  final List<String> aliases;
 
   const CampusRoom({
     required this.id,
@@ -197,6 +198,7 @@ class CampusRoom {
     required this.width,
     required this.height,
     this.isCorridor = false,
+    this.aliases = const [],
   });
 
   /// Horizontal center in floor plan coordinates (0..1000).
@@ -208,6 +210,53 @@ class CampusRoom {
   /// Check whether a floor plan point (x, y) falls inside this room's bounds.
   bool containsPoint(double x, double y) {
     return x >= left && x <= (left + width) && y >= top && y <= (top + height);
+  }
+
+  /// Matches a telemetry or manual report record to this room using the same rule
+  /// as `recordMatchesRoom` in `whms-web/src/data/campusRooms.js`:
+  /// - If [recordRoom] is non-empty, matches strictly by room name / aliases (never
+  ///   leaking points across overlapping room rectangles).
+  /// - Only falls back to [containsPoint] when [recordRoom] is empty.
+  bool matchesRecord(String? recordRoom, {double? x, double? y}) {
+    final trimmed = recordRoom?.trim() ?? '';
+    if (trimmed.isNotEmpty) {
+      final recLower = trimmed.toLowerCase();
+      final roomLower = name.trim().toLowerCase();
+      if (recLower == roomLower) return true;
+      for (final alias in aliases) {
+        if (alias.trim().toLowerCase() == recLower) return true;
+      }
+      if (name == 'Room 604, 605, 606, 607' &&
+          (recLower == 'room 604, 605, 606' || recLower == 'room 607')) {
+        return true;
+      }
+      if (name == 'Room 501, 502' &&
+          (recLower == 'room 501, 502 - hallway' ||
+              recLower == 'room 501' ||
+              recLower == 'room 502')) {
+        return true;
+      }
+      if (name == 'Room 505, 506, 507' &&
+          (recLower == 'room 505, 507 - hallway' ||
+              recLower == 'room 505, 506, 507 - hallway')) {
+        return true;
+      }
+      if (name == 'Room 601, 602' &&
+          (recLower == 'room 601, 602 - hallway' ||
+              recLower == 'room 601 - inside' ||
+              recLower == 'room 602 - inside')) {
+        return true;
+      }
+      if (name == 'Room 603' &&
+          recLower == 'room 603 - hallway (just outside the room)') {
+        return true;
+      }
+      return false;
+    }
+    if (x != null && y != null) {
+      return containsPoint(x, y);
+    }
+    return false;
   }
 
   factory CampusRoom.fromMap(
@@ -235,6 +284,14 @@ class CampusRoom {
         name.toLowerCase().contains('hallway') ||
         name.toLowerCase().contains('corridor');
 
+    final rawAliases = map['aliases'];
+    final parsedAliases = rawAliases is List
+        ? rawAliases
+            .map((a) => a?.toString().trim() ?? '')
+            .where((a) => a.isNotEmpty)
+            .toList()
+        : const <String>[];
+
     return CampusRoom(
       id: id,
       campus: (map['campus'] as String?)?.trim().isNotEmpty == true
@@ -249,6 +306,7 @@ class CampusRoom {
       width: width,
       height: height,
       isCorridor: isCorridor,
+      aliases: parsedAliases,
     );
   }
 
@@ -267,6 +325,7 @@ class CampusRoom {
       'centerX': centerX.round(),
       'centerY': centerY.round(),
       'isCorridor': isCorridor,
+      if (aliases.isNotEmpty) 'aliases': aliases,
     };
   }
 }
@@ -602,6 +661,14 @@ class CampusLayoutCatalog extends ChangeNotifier {
       building: 'Interweave',
       isBuiltIn: true,
     ),
+    CampusFloorPlan(
+      id: 'campus-building-fl8',
+      floorPlanId: 'campus-building-fl8',
+      floor: '8th Floor/Bleachers',
+      name: 'CIIT Interweave - 8th Floor/Bleachers',
+      building: 'Interweave',
+      isBuiltIn: true,
+    ),
   ];
 
   /// Built-in 7-floor CIIT Interweave room & hallway bounds (`1000 x 800` SVG grid).
@@ -751,27 +818,15 @@ class CampusLayoutCatalog extends ChangeNotifier {
 
     // 5th Floor (campus-building-fl5)
     CampusRoom(
-      id: 'fl5-room-501',
+      id: 'fl5-room-501-502',
       campus: 'CIIT Interweave',
       floor: '5th Floor',
       floorPlanId: 'campus-building-fl5',
-      name: 'Room 501',
-      subtitle: 'Computer Laboratory (Bottom-Right Wing)',
-      left: 535,
-      top: 610,
-      width: 285,
-      height: 160,
-    ),
-    CampusRoom(
-      id: 'fl5-room-502',
-      campus: 'CIIT Interweave',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Room 502',
-      subtitle: 'Lecture Hall (Bottom-Left Wing)',
+      name: 'Room 501, 502',
+      subtitle: 'Bottom Labs 501 & 502 (shared AP)',
       left: 180,
       top: 610,
-      width: 290,
+      width: 640,
       height: 160,
     ),
     CampusRoom(
@@ -782,9 +837,9 @@ class CampusLayoutCatalog extends ChangeNotifier {
       name: 'Room 503',
       subtitle: 'Computer Laboratory (Lower-Middle Left)',
       left: 180,
-      top: 450,
+      top: 410,
       width: 290,
-      height: 160,
+      height: 200,
     ),
     CampusRoom(
       id: 'fl5-room-504',
@@ -794,96 +849,34 @@ class CampusLayoutCatalog extends ChangeNotifier {
       name: 'Room 504',
       subtitle: 'Lecture Room (Upper-Middle Left)',
       left: 180,
-      top: 295,
+      top: 275,
       width: 290,
-      height: 155,
+      height: 135,
     ),
     CampusRoom(
-      id: 'fl5-room-505',
+      id: 'fl5-room-505-506-507',
       campus: 'CIIT Interweave',
       floor: '5th Floor',
       floorPlanId: 'campus-building-fl5',
-      name: 'Room 505',
-      subtitle: 'Lecture Room (Top-Left Wing)',
+      name: 'Room 505, 506, 507',
+      subtitle: 'Upper Rooms 505-507 (shared AP)',
       left: 180,
       top: 140,
-      width: 290,
-      height: 155,
-    ),
-    CampusRoom(
-      id: 'fl5-room-505-507-hall',
-      campus: 'CIIT Interweave',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Room 505, 507 - Hallway',
-      subtitle: '5th Floor Upper Main Corridor',
-      left: 470,
-      top: 140,
-      width: 65,
+      width: 640,
       height: 270,
-      isCorridor: true,
-    ),
-    CampusRoom(
-      id: 'fl5-room-506',
-      campus: 'CIIT Interweave',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Room 506',
-      subtitle: 'Upper Meeting / Lecture Room (Top-Right)',
-      left: 535,
-      top: 140,
-      width: 285,
-      height: 135,
-    ),
-    CampusRoom(
-      id: 'fl5-room-507',
-      campus: 'CIIT Interweave',
-      floor: '5th Floor',
-      floorPlanId: 'campus-building-fl5',
-      name: 'Room 507',
-      subtitle: 'Lower Meeting / Lecture Room (Top-Right)',
-      left: 535,
-      top: 275,
-      width: 285,
-      height: 135,
     ),
 
     // 6th Floor (campus-building-fl6)
     CampusRoom(
-      id: 'fl6-601-inside',
+      id: 'fl6-601-602',
       campus: 'CIIT Interweave',
       floor: '6th Floor',
       floorPlanId: 'campus-building-fl6',
-      name: 'Room 601 - Inside',
-      subtitle: 'Software Engineering Lab 601 (Bottom-Right)',
-      left: 535,
-      top: 610,
-      width: 285,
-      height: 160,
-    ),
-    CampusRoom(
-      id: 'fl6-601-602-hall',
-      campus: 'CIIT Interweave',
-      floor: '6th Floor',
-      floorPlanId: 'campus-building-fl6',
-      name: 'Room 601, 602 - Hallway',
-      subtitle: 'Bottom Entry Corridor Between 601 & 602',
-      left: 470,
-      top: 610,
-      width: 65,
-      height: 160,
-      isCorridor: true,
-    ),
-    CampusRoom(
-      id: 'fl6-602-inside',
-      campus: 'CIIT Interweave',
-      floor: '6th Floor',
-      floorPlanId: 'campus-building-fl6',
-      name: 'Room 602 - Inside',
-      subtitle: 'Multimedia & Design Lab 602 (Bottom-Left)',
+      name: 'Room 601, 602',
+      subtitle: 'Bottom Labs 601 & 602 (shared AP)',
       left: 180,
       top: 610,
-      width: 290,
+      width: 640,
       height: 160,
     ),
     CampusRoom(
@@ -892,48 +885,23 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floor: '6th Floor',
       floorPlanId: 'campus-building-fl6',
       name: 'Room 603',
-      subtitle: 'Computer Laboratory 603 (Lower-Middle Left)',
+      subtitle: 'Computer Laboratory 603 & Lobby Corridor',
       left: 180,
       top: 450,
       width: 290,
       height: 160,
     ),
     CampusRoom(
-      id: 'fl6-603-hall',
+      id: 'fl6-604-605-606-607',
       campus: 'CIIT Interweave',
       floor: '6th Floor',
       floorPlanId: 'campus-building-fl6',
-      name: 'Room 603 - Hallway (just outside the room)',
-      subtitle: 'Lobby Corridor Outside Lab 603',
-      left: 470,
-      top: 450,
-      width: 175,
-      height: 160,
-      isCorridor: true,
-    ),
-    CampusRoom(
-      id: 'fl6-604-605-606',
-      campus: 'CIIT Interweave',
-      floor: '6th Floor',
-      floorPlanId: 'campus-building-fl6',
-      name: 'Room 604, 605, 606',
-      subtitle: 'Upper West & Upper-Right Labs 604–606',
+      name: 'Room 604, 605, 606, 607',
+      subtitle: 'Upper West & Upper-Right Labs 604–607',
       left: 180,
       top: 140,
       width: 640,
       height: 270,
-    ),
-    CampusRoom(
-      id: 'fl6-607',
-      campus: 'CIIT Interweave',
-      floor: '6th Floor',
-      floorPlanId: 'campus-building-fl6',
-      name: 'Room 607',
-      subtitle: 'Lower Meeting / Wing Room 607 (Top-Right)',
-      left: 535,
-      top: 275,
-      width: 285,
-      height: 135,
     ),
 
     // 7th Floor (campus-building-fl7)
@@ -944,10 +912,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl7',
       name: '7th Floor - Right Side',
       subtitle: 'Gymnasium East Court',
-      left: 535,
-      top: 140,
-      width: 285,
-      height: 310,
+      left: 180,
+      top: 30,
+      width: 480,
+      height: 444,
     ),
     CampusRoom(
       id: 'fl7-facilities',
@@ -957,21 +925,9 @@ class CampusLayoutCatalog extends ChangeNotifier {
       name: '7th Floor - Facilities Department (left side)',
       subtitle: 'Campus Operations & Facilities Office',
       left: 180,
-      top: 140,
-      width: 290,
-      height: 310,
-    ),
-    CampusRoom(
-      id: 'fl7-bleachers',
-      campus: 'CIIT Interweave',
-      floor: '7th Floor',
-      floorPlanId: 'campus-building-fl7',
-      name: 'Bleachers - Right Side',
-      subtitle: 'East Spectator Seating Zone',
-      left: 535,
-      top: 450,
-      width: 285,
-      height: 320,
+      top: 474,
+      width: 640,
+      height: 296,
     ),
     CampusRoom(
       id: 'fl7-bathroom-side',
@@ -979,11 +935,25 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floor: '7th Floor',
       floorPlanId: 'campus-building-fl7',
       name: '7th Floor - Bathroom Side',
-      subtitle: 'West Restroom & Utility Side',
-      left: 180,
-      top: 450,
-      width: 290,
-      height: 320,
+      subtitle: 'East Shower & Restroom Wing',
+      left: 660,
+      top: 30,
+      width: 160,
+      height: 400,
+    ),
+
+    // 8th Floor / Bleachers (campus-building-fl8)
+    CampusRoom(
+      id: 'fl8-bleachers',
+      campus: 'CIIT Interweave',
+      floor: '8th Floor/Bleachers',
+      floorPlanId: 'campus-building-fl8',
+      name: 'Bleachers - Right Side',
+      subtitle: '8th Floor East Spectator Seating Zone',
+      left: 688,
+      top: 112,
+      width: 132,
+      height: 332,
     ),
   ];
 
@@ -1021,8 +991,13 @@ class CampusLayoutCatalog extends ChangeNotifier {
     final mergedRoomList = <CampusRoom>[];
     for (final plan in mergedPlans) {
       if (plan.customZones != null) {
+        final filteredZones = plan.floorPlanId == 'campus-building-fl7'
+            ? plan.customZones!.where(
+                (z) => !z.name.toLowerCase().contains('bleachers'),
+              )
+            : plan.customZones!;
         mergedRoomList.addAll(
-          plan.customZones!.map(
+          filteredZones.map(
             (z) => CampusRoom(
               id: z.id,
               campus: z.campus,
@@ -1035,6 +1010,7 @@ class CampusLayoutCatalog extends ChangeNotifier {
               width: z.width,
               height: z.height,
               isCorridor: z.isCorridor,
+              aliases: z.aliases,
             ),
           ),
         );
@@ -1214,7 +1190,7 @@ class CampusLayoutCatalog extends ChangeNotifier {
   static CampusRoom get defaultRoom {
     for (final room in instance._mergedRooms) {
       if (room.floorPlanId == 'campus-building-fl5' &&
-          room.name == 'Room 501') {
+          room.name == 'Room 501, 502') {
         return room;
       }
     }

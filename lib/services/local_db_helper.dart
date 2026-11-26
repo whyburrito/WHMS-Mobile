@@ -680,22 +680,34 @@ class LocalDbHelper {
       floorPlanId: floorPlanId,
     );
 
-    // De-duplicate by recordId
+    // De-duplicate by recordId and match floorPlanId strictly like whms-web
     final telemetryById = <String, WifiScanRecord>{};
     for (final rec in cloudTelemetry) {
-      if (rec.floor == floor ||
-          (floorPlanId != null && rec.floorPlanId == floorPlanId)) {
+      if (rec.room.trim().isEmpty && rec.floorPlanId.trim().isEmpty) continue;
+      final matchesPlan = floorPlanId != null
+          ? rec.floorPlanId == floorPlanId
+          : rec.floor == floor;
+      if (matchesPlan) {
         telemetryById[rec.recordId] = rec;
       }
     }
     for (final rec in localTelemetry) {
+      if (rec.ssid == '<hidden>') continue;
+      if (floorPlanId != null &&
+          rec.floorPlanId.isNotEmpty &&
+          rec.floorPlanId != floorPlanId) {
+        continue;
+      }
       telemetryById[rec.recordId] = rec;
     }
 
     final reportsById = <String, ManualReport>{};
     for (final rep in cloudReports) {
-      if (rep.floor == floor ||
-          (floorPlanId != null && rep.floorPlanId == floorPlanId)) {
+      if (rep.room.trim().isEmpty && rep.floorPlanId.trim().isEmpty) continue;
+      final matchesPlan = floorPlanId != null
+          ? rep.floorPlanId == floorPlanId
+          : rep.floor == floor;
+      if (matchesPlan) {
         reportsById[rep.recordId] = rep;
       }
     }
@@ -710,19 +722,13 @@ class LocalDbHelper {
     final summaries = <String, RoomSignalSummary>{};
 
     for (final room in rooms) {
-      final matchingScans = allTelemetry.where((t) {
-        if (t.room.trim().toLowerCase() == room.name.trim().toLowerCase()) {
-          return true;
-        }
-        return room.containsPoint(t.x, t.y);
-      }).toList();
+      final matchingScans = allTelemetry
+          .where((t) => room.matchesRecord(t.room, x: t.x, y: t.y))
+          .toList();
 
-      final matchingReports = allReports.where((r) {
-        if (r.room.trim().toLowerCase() == room.name.trim().toLowerCase()) {
-          return true;
-        }
-        return room.containsPoint(r.x, r.y);
-      }).toList();
+      final matchingReports = allReports
+          .where((r) => room.matchesRecord(r.room, x: r.x, y: r.y))
+          .toList();
 
       double? avgRssi;
       double? avgDownloadMbps;

@@ -42,18 +42,19 @@ void main() {
     expect(SpeedCondition.fromMbps(null), SpeedCondition.noData);
   });
 
-  test('CampusLayoutCatalog provides all 7 CIIT Interweave floors with 0 hardcoded APs', () {
-    expect(CampusLayoutCatalog.floors.length, 7);
+  test('CampusLayoutCatalog provides all 8 CIIT Interweave floors with 0 hardcoded APs', () {
+    expect(CampusLayoutCatalog.floors.length, 8);
     expect(CampusLayoutCatalog.floors.first, '1st Floor');
-    expect(CampusLayoutCatalog.floors.last, '7th Floor');
+    expect(CampusLayoutCatalog.floors.last, '8th Floor/Bleachers');
 
     expect(CampusLayoutCatalog.roomsForFloor('1st Floor').length, 2);
     expect(CampusLayoutCatalog.roomsForFloor('2nd Floor').length, 4);
     expect(CampusLayoutCatalog.roomsForFloor('3rd Floor').length, 3);
     expect(CampusLayoutCatalog.roomsForFloor('4th Floor').length, 2);
-    expect(CampusLayoutCatalog.roomsForFloor('5th Floor').length, 8);
-    expect(CampusLayoutCatalog.roomsForFloor('6th Floor').length, 7);
-    expect(CampusLayoutCatalog.roomsForFloor('7th Floor').length, 4);
+    expect(CampusLayoutCatalog.roomsForFloor('5th Floor').length, 4);
+    expect(CampusLayoutCatalog.roomsForFloor('6th Floor').length, 3);
+    expect(CampusLayoutCatalog.roomsForFloor('7th Floor').length, 3);
+    expect(CampusLayoutCatalog.roomsForFloor('8th Floor/Bleachers').length, 1);
 
     // Strictly 0 hardcoded APs until synced from Firestore
     expect(CampusLayoutCatalog.accessPoints, isEmpty);
@@ -135,7 +136,7 @@ void main() {
     final map = scan.toMap();
     final roundTrip = WifiScanRecord.fromMap(map);
     expect(roundTrip.campus, 'CIIT Interweave');
-    expect(roundTrip.room, 'Room 501');
+    expect(roundTrip.room, 'Room 501, 502');
     expect(roundTrip.floorPlanId, 'campus-building-fl5');
     expect(roundTrip.x, room.centerX);
     expect(roundTrip.y, room.centerY);
@@ -162,7 +163,7 @@ void main() {
     );
     final repTrip = ManualReport.fromMap(report.toMap());
     expect(repTrip.campus, 'CIIT Interweave');
-    expect(repTrip.room, 'Room 501');
+    expect(repTrip.room, 'Room 501, 502');
     expect(repTrip.signalQuality, 'weak');
   });
 }
