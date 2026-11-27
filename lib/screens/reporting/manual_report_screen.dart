@@ -117,7 +117,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
           SnackBar(
             backgroundColor: const Color(0xFF15803D),
             content: Text(
-              'Report Saved for ${targetRoom.name} (${_selectedCondition.label})',
+              'Report Saved for ${targetRoom.name} (${_selectedCondition.reportLabel})',
             ),
           ),
         );
@@ -186,7 +186,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'SUBMIT COMMUNITY SIGNAL REPORT',
+                        'SUBMIT ROOM WI-FI & SPEED REPORT',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -274,7 +274,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
 
                 const SizedBox(height: 18),
                 const Text(
-                  'PERCEIVED SIGNAL QUALITY',
+                  'PERCEIVED INTERNET SPEED & CONNECTION',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -331,7 +331,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    cond.label,
+                                    cond.reportLabel,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -341,7 +341,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                                     ),
                                   ),
                                   Text(
-                                    cond.thresholdLabel,
+                                    cond.reportSubtitle,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -453,7 +453,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${rep.room} (${rep.floor}) • ${cond.label}',
+                          '${rep.room} (${rep.floor}) • ${cond.reportLabel}',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,

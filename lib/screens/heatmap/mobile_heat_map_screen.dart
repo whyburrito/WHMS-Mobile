@@ -533,7 +533,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                       const SizedBox(height: 6),
                       Text(
                         summary.manualReportCount > 0
-                            ? '${summary.manualReportCount} report(s) • Latest: ${SignalCondition.fromQualityString(summary.latestManualQuality).label}'
+                            ? '${summary.manualReportCount} report(s) • Latest: ${SignalCondition.fromQualityString(summary.latestManualQuality).reportLabel}'
                             : 'No manual reports submitted for this room yet.',
                         style: const TextStyle(
                           fontSize: 13,
@@ -957,11 +957,11 @@ class _RoomHeatPainter extends CustomPainter {
       final color = tint.color;
 
       if (color != null) {
-        final peak = room.isCorridor ? 0.34 : 0.48;
-        final edge = room.isCorridor ? 0.14 : 0.20;
+        final peak = room.isCorridor ? 0.36 : 0.44;
+        final edge = room.isCorridor ? 0.24 : 0.30;
         final fill = Paint()
           ..shader = RadialGradient(
-            radius: 0.75,
+            radius: 1.15,
             colors: [
               color.withValues(alpha: peak),
               color.withValues(alpha: edge),
@@ -971,13 +971,15 @@ class _RoomHeatPainter extends CustomPainter {
       }
 
       final isHighlighted = room.id == highlightedRoomId;
-      if (isHighlighted || drawOutlines) {
+      if (isHighlighted || color != null || drawOutlines) {
         final stroke = Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = isHighlighted ? 4 : 1.5
+          ..strokeWidth = isHighlighted ? 4 : (color != null ? 1.75 : 1.5)
           ..color = isHighlighted
               ? const Color(0xFF2563EB)
-              : const Color(0xFF94A3B8);
+              : (color != null
+                    ? color.withValues(alpha: 0.78)
+                    : const Color(0xFF94A3B8));
         canvas.drawRRect(rrect, stroke);
       }
     }

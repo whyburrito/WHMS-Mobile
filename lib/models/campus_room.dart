@@ -88,16 +88,46 @@ enum SignalCondition {
     }
   }
 
+  String get reportLabel {
+    switch (this) {
+      case SignalCondition.strong:
+        return 'Fast / Smooth';
+      case SignalCondition.moderate:
+        return 'Moderate / Usable';
+      case SignalCondition.weak:
+        return 'Slow / Laggy';
+      case SignalCondition.deadZone:
+        return 'No Internet / Dead Zone';
+      case SignalCondition.noData:
+        return 'No Report';
+    }
+  }
+
+  String get reportSubtitle {
+    switch (this) {
+      case SignalCondition.strong:
+        return 'Fast loads, smooth video & calls';
+      case SignalCondition.moderate:
+        return 'Browsing works, occasional lag';
+      case SignalCondition.weak:
+        return 'Pages load slowly, buffering';
+      case SignalCondition.deadZone:
+        return 'Cannot connect or load anything';
+      case SignalCondition.noData:
+        return 'Unreported';
+    }
+  }
+
   Color get color {
     switch (this) {
       case SignalCondition.strong:
-        return const Color(0xFF22C55E); // Green
+        return const Color(0xFF16A34A); // Vibrant Emerald Green
       case SignalCondition.moderate:
-        return const Color(0xFFEAB308); // Yellow/Amber
+        return const Color(0xFFF59E0B); // Warm Rich Amber
       case SignalCondition.weak:
-        return const Color(0xFFF97316); // Orange
+        return const Color(0xFFEA580C); // Deep Vibrant Orange
       case SignalCondition.deadZone:
-        return const Color(0xFFEF4444); // Red
+        return const Color(0xFFDC2626); // Crisp Crimson Red
       case SignalCondition.noData:
         return const Color(0xFF94A3B8); // Slate grey
     }
@@ -154,13 +184,13 @@ enum SpeedCondition {
   Color get color {
     switch (this) {
       case SpeedCondition.fast:
-        return const Color(0xFF22C55E); // Green (#22c55e)
+        return const Color(0xFF16A34A); // Vibrant Emerald Green (#16a34a)
       case SpeedCondition.moderate:
-        return const Color(0xFFEAB308); // Yellow (#eab308)
+        return const Color(0xFFF59E0B); // Warm Rich Amber (#f59e0b)
       case SpeedCondition.slow:
-        return const Color(0xFFF97316); // Orange (#f97316)
+        return const Color(0xFFEA580C); // Deep Vibrant Orange (#ea580c)
       case SpeedCondition.noThroughput:
-        return const Color(0xFFEF4444); // Red (#ef4444)
+        return const Color(0xFFDC2626); // Crisp Crimson Red (#dc2626)
       case SpeedCondition.noData:
         return const Color(0xFF94A3B8); // Slate grey
     }
