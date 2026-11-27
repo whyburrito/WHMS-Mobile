@@ -45,7 +45,7 @@ class ManualReport {
     return ManualReport(
       id: map['id'] as int?,
       recordId: (map['record_id'] as String?) ?? _uuid.v4(),
-      campus: (map['campus'] as String?) ?? 'CIIT Main Campus',
+      campus: (map['campus'] as String?) ?? 'CIIT Interweave',
       floor: (map['floor'] as String?) ?? '5th Floor',
       room: (map['room'] as String?) ?? 'Room 501',
       floorPlanId: (map['floor_plan_id'] as String?) ?? 'campus-building-fl5',
@@ -78,10 +78,10 @@ class ManualReport {
 
     return ManualReport(
       recordId: docId ?? (data['recordId'] as String?) ?? _uuid.v4(),
-      campus: (data['campus'] as String?) ?? 'CIIT Main Campus',
-      floor: (data['floor'] as String?) ?? '5th Floor',
-      room: (data['room'] as String?) ?? 'Room 501',
-      floorPlanId: (data['floorPlanId'] as String?) ?? 'campus-building-fl5',
+      campus: (data['campus'] as String?) ?? 'CIIT Interweave',
+      floor: (data['floor'] as String?) ?? '',
+      room: (data['room'] as String?) ?? '',
+      floorPlanId: (data['floorPlanId'] as String?) ?? '',
       x: (data['x'] as num?)?.toDouble() ?? 190.0,
       y: (data['y'] as num?)?.toDouble() ?? 150.0,
       signalQuality: (data['signal_quality'] as String?) ??

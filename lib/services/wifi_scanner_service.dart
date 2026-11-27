@@ -15,19 +15,24 @@ class WifiScanResult {
   /// The frequency in MHz (e.g. 2412 for 2.4GHz, 5180 for 5GHz).
   final int frequency;
 
+  /// The physical Wi-Fi link speed in Mbps (from `WifiInfo.getLinkSpeed()`), if connected.
+  final int? linkSpeedMbps;
+
   WifiScanResult({
     required this.bssid,
     required this.rssi,
     required this.ssid,
     this.frequency = 0,
+    this.linkSpeedMbps,
   });
 
   factory WifiScanResult.fromMap(Map<String, dynamic> map) {
     return WifiScanResult(
       bssid: map['bssid'] as String,
-      rssi: map['rssi'] as int,
+      rssi: (map['rssi'] as num).toInt(),
       ssid: map['ssid'] as String? ?? '<hidden>',
-      frequency: map['frequency'] as int? ?? 0,
+      frequency: (map['frequency'] as num?)?.toInt() ?? 0,
+      linkSpeedMbps: (map['linkSpeedMbps'] as num?)?.toInt(),
     );
   }
 
@@ -37,12 +42,13 @@ class WifiScanResult {
       'rssi': rssi,
       'ssid': ssid,
       'frequency': frequency,
+      if (linkSpeedMbps != null) 'linkSpeedMbps': linkSpeedMbps,
     };
   }
 
   @override
   String toString() =>
-      'WifiScanResult(bssid: $bssid, rssi: $rssi dBm, ssid: $ssid, freq: ${frequency}MHz)';
+      'WifiScanResult(bssid: $bssid, rssi: $rssi dBm, ssid: $ssid, freq: ${frequency}MHz, link: ${linkSpeedMbps ?? "-"}Mbps)';
 }
 
 /// Service that communicates with the native Android layer via a
@@ -54,8 +60,8 @@ class WifiScannerService {
   static const MethodChannel _channel =
       MethodChannel('com.whms.whms_mobile/wifi');
 
-  /// Request the current connected Wi-Fi info (BSSID + RSSI) from the
-  /// native Android WifiManager.
+  /// Request the current connected Wi-Fi info (BSSID + RSSI + Link Speed) from
+  /// the native Android WifiManager.
   Future<WifiScanResult?> getCurrentWifiInfo() async {
     try {
       final result = await _channel.invokeMapMethod<String, dynamic>(
@@ -89,8 +95,9 @@ class WifiScannerService {
 
       return results
           .whereType<Map<Object?, Object?>>()
-          .map((item) =>
-              WifiScanResult.fromMap(Map<String, dynamic>.from(item)))
+          .map(
+            (item) => WifiScanResult.fromMap(Map<String, dynamic>.from(item)),
+          )
           .toList();
     } on PlatformException catch (e) {
       debugPrint('WifiScannerService: nearby AP scan failed – ${e.message}');

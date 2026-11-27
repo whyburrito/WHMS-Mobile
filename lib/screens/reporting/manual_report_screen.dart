@@ -6,12 +6,12 @@ import '../../services/auth_service.dart';
 import '../../services/local_db_helper.dart';
 import '../../services/sync_service.dart';
 
-/// Manual Community Reporting Screen (PB05 - SRS §3.1.2, §3.3.1, §4.4).
+/// Manual Community Reporting Screen.
 ///
 /// Allows users to submit subjective feedback on network quality for a
 /// specific room (either selected from dropdowns or pre-selected by tapping
-/// a room on the Floor Plan Heat Map). Writes to SQLite first (offline-first)
-/// and triggers background Firestore sync.
+/// a room on the Floor Plan Heat Map). Writes to the local device database
+/// first and syncs in the background when connected.
 class ManualReportScreen extends StatefulWidget {
   final CampusRoom? initialRoom;
 
@@ -37,9 +37,27 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
     final room = widget.initialRoom ?? CampusLayoutCatalog.defaultRoom;
     _selectedFloor = room.floor;
     _selectedRoom = room;
+    CampusLayoutCatalog.instance.addListener(_onCatalogChanged);
     _loadRecentReports();
     _dbSub = LocalDbHelper.instance.onDatabaseChanged.listen((_) {
       _loadRecentReports();
+    });
+  }
+
+  void _onCatalogChanged() {
+    if (!mounted) return;
+    final floors = CampusLayoutCatalog.floors;
+    if (!floors.contains(_selectedFloor) && floors.isNotEmpty) {
+      _selectedFloor = CampusLayoutCatalog.defaultRoom.floor;
+    }
+    final rooms = CampusLayoutCatalog.roomsForFloor(_selectedFloor);
+    final match = rooms.where((r) => r.id == _selectedRoom.id).toList();
+    setState(() {
+      if (match.isNotEmpty) {
+        _selectedRoom = match.first;
+      } else if (rooms.isNotEmpty) {
+        _selectedRoom = rooms.first;
+      }
     });
   }
 
@@ -64,22 +82,23 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
 
   @override
   void dispose() {
+    CampusLayoutCatalog.instance.removeListener(_onCatalogChanged);
     _dbSub?.cancel();
     _notesController.dispose();
     super.dispose();
   }
 
-  Future<void> _submitReport() async {
+  Future<void> _submitReport(CampusRoom targetRoom) async {
     setState(() => _isSaving = true);
 
     try {
       final report = ManualReport(
-        campus: _selectedRoom.campus,
-        floor: _selectedRoom.floor,
-        room: _selectedRoom.name,
-        floorPlanId: _selectedRoom.floorPlanId,
-        x: _selectedRoom.centerX,
-        y: _selectedRoom.centerY,
+        campus: targetRoom.campus,
+        floor: targetRoom.floor,
+        room: targetRoom.name,
+        floorPlanId: targetRoom.floorPlanId,
+        x: targetRoom.centerX,
+        y: targetRoom.centerY,
         signalQuality: _selectedCondition.wireValue,
         notes: _notesController.text.trim(),
         timestamp: DateTime.now(),
@@ -87,7 +106,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
         isSynced: false,
       );
 
-      // 1. Offline-first write to local SQLite
+      // 1. Offline-first write to local database
       await LocalDbHelper.instance.insertManualReport(report);
 
       // 2. Clear form notes
@@ -98,7 +117,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
           SnackBar(
             backgroundColor: const Color(0xFF15803D),
             content: Text(
-              'Report Saved for ${_selectedRoom.name} (${_selectedCondition.label})',
+              'Report Saved for ${targetRoom.name} (${_selectedCondition.reportLabel})',
             ),
           ),
         );
@@ -124,7 +143,17 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final roomsOnFloor = CampusLayoutCatalog.roomsForFloor(_selectedFloor);
+    final floors = CampusLayoutCatalog.floors;
+    final safeFloor = floors.contains(_selectedFloor)
+        ? _selectedFloor
+        : floors.first;
+    final roomsOnFloor = CampusLayoutCatalog.roomsForFloor(safeFloor);
+    final safeRoom = roomsOnFloor.any((r) => r.id == _selectedRoom.id)
+        ? roomsOnFloor.firstWhere((r) => r.id == _selectedRoom.id)
+        : (roomsOnFloor.isNotEmpty
+              ? roomsOnFloor.first
+              : CampusLayoutCatalog.defaultRoom);
+
     final ratingOptions = [
       SignalCondition.strong,
       SignalCondition.moderate,
@@ -155,38 +184,47 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                       color: Color(0xFF2563EB),
                     ),
                     SizedBox(width: 8),
-                    Text(
-                      'SUBMIT COMMUNITY SIGNAL REPORT',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
-                        color: Color(0xFF475569),
+                    Expanded(
+                      child: Text(
+                        'SUBMIT ROOM WI-FI & SPEED REPORT',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.5,
+                          color: Color(0xFF475569),
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Log subjective Wi-Fi quality for any campus room. Saved offline-first to SQLite even in total dead zones.',
+                  'Saved directly to your device first so you can report issues even in dead zones.',
                   style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                 ),
                 const SizedBox(height: 16),
 
                 // Location Selectors (Campus / Floor / Room)
                 DropdownButtonFormField<String>(
-                  initialValue: _selectedFloor,
+                  key: ValueKey('rep-floor-$safeFloor'),
+                  initialValue: safeFloor,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Campus Floor',
                     prefixIcon: Icon(Icons.layers_outlined),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: CampusLayoutCatalog.floors
+                  items: floors
                       .map(
                         (f) => DropdownMenuItem(
                           value: f,
-                          child: Text('CIIT Main Campus • $f'),
+                          child: Text(
+                            'CIIT Interweave • $f',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),
@@ -195,14 +233,17 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                       final newRooms = CampusLayoutCatalog.roomsForFloor(val);
                       setState(() {
                         _selectedFloor = val;
-                        _selectedRoom = newRooms.first;
+                        if (newRooms.isNotEmpty) {
+                          _selectedRoom = newRooms.first;
+                        }
                       });
                     }
                   },
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: _selectedRoom.id,
+                  key: ValueKey('rep-room-${safeRoom.id}'),
+                  initialValue: safeRoom.id,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Room / Zone',
@@ -214,7 +255,10 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                       .map(
                         (r) => DropdownMenuItem(
                           value: r.id,
-                          child: Text('${r.name} (${r.subtitle})'),
+                          child: Text(
+                            '${r.name} (${r.subtitle})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),
@@ -230,7 +274,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
 
                 const SizedBox(height: 18),
                 const Text(
-                  'PERCEIVED SIGNAL QUALITY',
+                  'PERCEIVED INTERNET SPEED & CONNECTION',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -287,7 +331,9 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    cond.label,
+                                    cond.reportLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
@@ -295,7 +341,9 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                                     ),
                                   ),
                                   Text(
-                                    cond.thresholdLabel,
+                                    cond.reportSubtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 10,
                                       color: Color(0xFF64748B),
@@ -326,7 +374,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                 ),
                 const SizedBox(height: 8),
                 FilledButton.icon(
-                  onPressed: _isSaving ? null : _submitReport,
+                  onPressed: _isSaving ? null : () => _submitReport(safeRoom),
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF2563EB),
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -342,7 +390,9 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                         )
                       : const Icon(Icons.send_outlined),
                   label: Text(
-                    'Submit Report for ${_selectedRoom.name}',
+                    'Submit Report for ${safeRoom.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -403,7 +453,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${rep.room} (${rep.floor}) • ${cond.label}',
+                          '${rep.room} (${rep.floor}) • ${cond.reportLabel}',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
