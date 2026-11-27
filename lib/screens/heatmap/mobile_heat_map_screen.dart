@@ -8,6 +8,7 @@ import '../../models/campus_room.dart';
 import '../../models/manual_report.dart';
 import '../../models/wifi_scan_record.dart';
 import '../../services/local_db_helper.dart';
+import '../../services/theme_controller.dart';
 
 /// Mobile Heat Map Viewer & Interactive Room Inspector.
 ///
@@ -271,8 +272,10 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
         }(),
     ];
 
+    final c = AppColors.of(context);
+
     return Container(
-      color: const Color(0xFFF1F5F9),
+      color: c.surfaceSubtle,
       child: InteractiveViewer(
         // Pan + pinch-zoom only: InteractiveViewer never rotates the content
         transformationController: _viewerController,
@@ -287,27 +290,31 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (d) => _handleCanvasTap(d.localPosition, rooms),
-                child: SizedBox(
-                  width: floorW,
-                  height: floorH,
-                  child: Stack(
-                    children: [
-                      const Positioned.fill(
-                        child: ColoredBox(color: Colors.white),
-                      ),
-                      if (basePlan != null) Positioned.fill(child: basePlan),
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: CustomPaint(
-                            painter: _RoomHeatPainter(
-                              tints: tints,
-                              highlightedRoomId: _highlightedRoomId,
-                              drawOutlines: basePlan == null,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    width: floorW,
+                    height: floorH,
+                    child: Stack(
+                      children: [
+                        // Keep the floor plan paper canvas crisp white so dark SVG walls & room labels remain legible in Dark Mode
+                        const Positioned.fill(
+                          child: ColoredBox(color: Colors.white),
+                        ),
+                        if (basePlan != null) Positioned.fill(child: basePlan),
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              painter: _RoomHeatPainter(
+                                tints: tints,
+                                highlightedRoomId: _highlightedRoomId,
+                                drawOutlines: basePlan == null,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -326,11 +333,12 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.of(context).surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
+        final c = AppColors.of(ctx);
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -343,7 +351,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
+                      color: c.borderStrong,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -358,18 +366,18 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                         children: [
                           Text(
                             room.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFF0F172A),
+                              color: c.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             '${room.floor} • ${room.subtitle}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
-                              color: Color(0xFF64748B),
+                              color: c.textMuted,
                             ),
                           ),
                         ],
@@ -397,20 +405,20 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
+                    color: c.surfaceCardInset,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: c.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'RF SIGNAL TELEMETRY (dBm) & BSSID',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.6,
-                          color: Color(0xFF64748B),
+                          color: c.textMuted,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -436,20 +444,20 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                         const Divider(height: 18),
                         Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.router_outlined,
                               size: 18,
-                              color: Color(0xFF2563EB),
+                              color: c.accent,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 'Strongest AP: ${CampusLayoutCatalog.findAccessPointByBssid(summary.strongestBssid)?.label ?? summary.strongestSsid ?? "Unregistered AP"}'
                                 '${summary.strongestRssi != null ? " (${summary.strongestRssi} dBm)" : ""}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1E293B),
+                                  color: c.textPrimary,
                                 ),
                               ),
                             ),
@@ -465,20 +473,20 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
+                    color: c.surfaceCardInset,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: c.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'INTERNET SPEED & LATENCY',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.6,
-                          color: Color(0xFF64748B),
+                          color: c.textMuted,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -521,20 +529,20 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
+                    color: c.surfaceCardInset,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: c.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'COMMUNITY REPORTS',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.6,
-                          color: Color(0xFF64748B),
+                          color: c.textMuted,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -542,10 +550,10 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                         summary.manualReportCount > 0
                             ? '${summary.manualReportCount} report(s) • Latest: ${SignalCondition.fromQualityString(summary.latestManualQuality).reportLabel}'
                             : 'No manual reports submitted for this room yet.',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
-                          color: Color(0xFF1E293B),
+                          color: c.textPrimary,
                         ),
                       ),
                       if (summary.latestManualNotes != null &&
@@ -553,10 +561,10 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                         const SizedBox(height: 4),
                         Text(
                           '"${summary.latestManualNotes}"',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontStyle: FontStyle.italic,
-                            color: Color(0xFF475569),
+                            color: c.textHeadingMuted,
                           ),
                         ),
                       ],
@@ -589,7 +597,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                         icon: const Icon(Icons.rate_review_outlined),
                         label: const Text('Report Signal'),
                         style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF2563EB),
+                          backgroundColor: c.accent,
                           padding: const EdgeInsets.symmetric(vertical: 13),
                         ),
                       ),
@@ -604,7 +612,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
     );
   }
 
-  Widget _buildLegendBar() {
+  Widget _buildLegendBar(AppColors c) {
     if (_metricMode == HeatMapMetricMode.speedMbps) {
       return Wrap(
         spacing: 12,
@@ -632,9 +640,9 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 const SizedBox(width: 4),
                 Text(
                   '${cond.label} (${cond.thresholdLabel})',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: Color(0xFF334155),
+                    color: c.textSecondary,
                   ),
                 ),
               ],
@@ -669,7 +677,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
               const SizedBox(width: 4),
               Text(
                 '${cond.label} (${cond.thresholdLabel})',
-                style: const TextStyle(fontSize: 11, color: Color(0xFF334155)),
+                style: TextStyle(fontSize: 11, color: c.textSecondary),
               ),
             ],
           ),
@@ -679,6 +687,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final floors = CampusLayoutCatalog.floors;
     final safeFloor = floors.contains(_selectedFloor)
         ? _selectedFloor
@@ -694,16 +703,16 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
         // Top Floor Selector & Dual-Metric Layer Toggle (Overflow-Safe)
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+          decoration: BoxDecoration(
+            color: c.surface,
+            border: Border(bottom: BorderSide(color: c.border)),
           ),
           child: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.layers_outlined,
                 size: 18,
-                color: Color(0xFF2563EB),
+                color: c.accent,
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -711,10 +720,11 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                   child: DropdownButton<String>(
                     value: safeFloor,
                     isExpanded: true,
-                    style: const TextStyle(
+                    dropdownColor: c.surface,
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF0F172A),
+                      color: c.textPrimary,
                     ),
                     items: floors
                         .map(
@@ -779,8 +789,8 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
         // Dynamic Legend Bar (Signal dBm or Speed Mbps)
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          color: const Color(0xFFF1F5F9),
-          child: _buildLegendBar(),
+          color: c.surfaceSubtle,
+          child: _buildLegendBar(c),
         ),
 
         // Interactive Floor Plan (real Firestore SVG + per-room heat tint)
@@ -795,13 +805,17 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 top: 8,
                 left: 8,
                 child: Material(
-                  color: Colors.white,
-                  shape: const CircleBorder(),
+                  color: c.surface,
+                  shape: CircleBorder(side: BorderSide(color: c.border)),
                   elevation: 2,
                   child: IconButton(
                     tooltip: 'Reset view',
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.center_focus_strong, size: 20),
+                    icon: Icon(
+                      Icons.center_focus_strong,
+                      size: 20,
+                      color: c.textPrimary,
+                    ),
                     onPressed: () =>
                         _viewerController.value = Matrix4.identity(),
                   ),
@@ -823,29 +837,29 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
 
         // Quick Room Cards Drawer below Map
         Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+          decoration: BoxDecoration(
+            color: c.surface,
+            border: Border(top: BorderSide(color: c.border)),
           ),
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           child: Text(
             'ROOMS ON THIS FLOOR (${rooms.length})',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.5,
-              color: Color(0xFF64748B),
+              color: c.textMuted,
             ),
           ),
         ),
         Expanded(
           flex: 4,
           child: Container(
-            color: Colors.white,
+            color: c.surface,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               itemCount: rooms.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
+              separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
               itemBuilder: (context, index) {
                 final room = rooms[index];
                 final summary =
@@ -876,19 +890,19 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                   ),
                   title: Text(
                     room.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF0F172A),
+                      color: c.textPrimary,
                     ),
                   ),
                   subtitle: Text(
                     summary.telemetrySampleCount > 0
                         ? '$rssiPart • $speedPart$pingPart • ${summary.telemetrySampleCount} scans'
                         : '${room.subtitle} • ${summary.manualReportCount} reports',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF64748B),
+                      color: c.textMuted,
                     ),
                   ),
                   trailing: Row(
@@ -900,25 +914,25 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: activeColor.withValues(alpha: 0.15),
+                          color: activeColor.withValues(alpha: c.isDark ? 0.22 : 0.15),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
                           _metricMode == HeatMapMetricMode.speedMbps
                               ? summary.speedCondition.label
                               : summary.condition.label,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF1E293B),
+                            color: c.textPrimary,
                           ),
                         ),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(
+                      Icon(
                         Icons.chevron_right,
                         size: 18,
-                        color: Color(0xFF94A3B8),
+                        color: c.textMuted,
                       ),
                     ],
                   ),
@@ -1007,10 +1021,11 @@ class _ConditionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
+        color: color.withValues(alpha: c.isDark ? 0.22 : 0.16),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color),
       ),
@@ -1025,10 +1040,10 @@ class _ConditionPill extends StatelessWidget {
           const SizedBox(width: 5),
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.bold,
-              color: Color(0xFF0F172A),
+              color: c.textPrimary,
             ),
           ),
         ],
@@ -1045,20 +1060,21 @@ class _MetricTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+          style: TextStyle(fontSize: 11, color: c.textMuted),
         ),
         const SizedBox(height: 2),
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.bold,
-            color: Color(0xFF0F172A),
+            color: c.textPrimary,
           ),
         ),
       ],

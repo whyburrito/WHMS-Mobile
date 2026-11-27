@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import '../models/campus_room.dart';
 import '../services/auth_service.dart';
 import '../services/campus_catalog_service.dart';
+import '../services/local_db_helper.dart';
 import '../services/sync_service.dart';
+import '../services/theme_controller.dart';
 import 'heatmap/mobile_heat_map_screen.dart';
 import 'reporting/manual_report_screen.dart';
 import 'sync/sync_status_screen.dart';
 import 'telemetry/telemetry_session_screen.dart';
+import 'widgets/onboarding_guide_dialog.dart';
 
 /// Primary mobile application shell with bottom navigation across all four
 /// SRS §3.3.1 Mobile Application Interfaces:
@@ -22,6 +25,8 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
+  static const String _prefKeyHasSeenOnboarding = 'has_seen_onboarding';
+
   int _selectedIndex = 0;
   CampusRoom? _activeTargetRoom;
 
@@ -29,6 +34,19 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     CampusCatalogService.instance.startSync();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeShowFirstBootTutorial();
+    });
+  }
+
+  Future<void> _maybeShowFirstBootTutorial() async {
+    final seen = await LocalDbHelper.instance.getPreference(
+      _prefKeyHasSeenOnboarding,
+    );
+    if (!mounted || seen == '1') return;
+    await LocalDbHelper.instance.setPreference(_prefKeyHasSeenOnboarding, '1');
+    if (!mounted) return;
+    await OnboardingGuideDialog.show(context);
   }
 
   void _navigateToScanRoom(CampusRoom room) {
@@ -48,28 +66,30 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final auth = AuthService.instance;
+    final c = AppColors.of(context);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: c.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: c.textPrimary,
         elevation: 0,
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: c.border),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Text(
+                Text(
                   'CIIT WHMS',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -80,10 +100,10 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                   decoration: BoxDecoration(
                     color: auth.isAdmin
-                        ? const Color(0xFFDCFCE7)
+                        ? c.successBg
                         : (auth.isOfflineFieldMode
-                              ? const Color(0xFFFEF3C7)
-                              : const Color(0xFFDBEAFE)),
+                              ? c.warningBg
+                              : c.accentSoftBg),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -96,10 +116,10 @@ class _HomeShellState extends State<HomeShell> {
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
                       color: auth.isAdmin
-                          ? const Color(0xFF15803D)
+                          ? c.successText
                           : (auth.isOfflineFieldMode
-                                ? const Color(0xFFB45309)
-                                : const Color(0xFF1D4ED8)),
+                                ? c.warningText
+                                : c.accentText),
                     ),
                   ),
                 ),
@@ -107,11 +127,26 @@ class _HomeShellState extends State<HomeShell> {
             ),
             Text(
               auth.userEmail,
-              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+              style: TextStyle(fontSize: 11, color: c.textMuted),
             ),
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Quick Guide',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => OnboardingGuideDialog.show(context),
+            icon: const Icon(Icons.help_outline, size: 20),
+          ),
+          IconButton(
+            tooltip: c.isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => ThemeController.instance.toggle(),
+            icon: Icon(
+              c.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              size: 20,
+            ),
+          ),
           StreamBuilder<SyncStatusSnapshot>(
             stream: SyncService.instance.statusStream,
             initialData: SyncService.instance.currentStatus,
@@ -119,17 +154,19 @@ class _HomeShellState extends State<HomeShell> {
               final pending = snapshot.data?.totalPending ?? 0;
               return IconButton(
                 tooltip: 'Pending Offline Records: $pending',
+                visualDensity: VisualDensity.compact,
                 onPressed: () => setState(() => _selectedIndex = 3),
                 icon: Badge(
                   isLabelVisible: pending > 0,
                   label: Text('$pending'),
-                  child: const Icon(Icons.cloud_queue, size: 22),
+                  child: const Icon(Icons.cloud_queue, size: 21),
                 ),
               );
             },
           ),
           IconButton(
             tooltip: 'Sign Out',
+            visualDensity: VisualDensity.compact,
             onPressed: () => AuthService.instance.signOut(),
             icon: const Icon(Icons.logout, size: 20),
           ),
@@ -150,27 +187,28 @@ class _HomeShellState extends State<HomeShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-        backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFDBEAFE),
-        destinations: const [
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: c.accentSoftBg,
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.map_outlined),
-            selectedIcon: Icon(Icons.map, color: Color(0xFF2563EB)),
+            icon: const Icon(Icons.map_outlined),
+            selectedIcon: Icon(Icons.map, color: c.accent),
             label: 'Floor Map',
           ),
           NavigationDestination(
-            icon: Icon(Icons.radar_outlined),
-            selectedIcon: Icon(Icons.radar, color: Color(0xFF2563EB)),
+            icon: const Icon(Icons.radar_outlined),
+            selectedIcon: Icon(Icons.radar, color: c.accent),
             label: 'Wi-Fi Scan',
           ),
           NavigationDestination(
-            icon: Icon(Icons.rate_review_outlined),
-            selectedIcon: Icon(Icons.rate_review, color: Color(0xFF2563EB)),
+            icon: const Icon(Icons.rate_review_outlined),
+            selectedIcon: Icon(Icons.rate_review, color: c.accent),
             label: 'Report',
           ),
           NavigationDestination(
-            icon: Icon(Icons.cloud_sync_outlined),
-            selectedIcon: Icon(Icons.cloud_sync, color: Color(0xFF2563EB)),
+            icon: const Icon(Icons.cloud_sync_outlined),
+            selectedIcon: Icon(Icons.cloud_sync, color: c.accent),
             label: 'Sync Cache',
           ),
         ],

@@ -18,12 +18,13 @@ import '../models/manual_report.dart';
 /// - `cached_access_points`: latest registered APs from Firestore
 class LocalDbHelper {
   static const String _databaseName = 'whms_telemetry.db';
-  static const int _databaseVersion = 5;
+  static const int _databaseVersion = 6;
 
   static const String tableWifiScans = 'wifi_scans';
   static const String tableManualReports = 'manual_reports';
   static const String tableCachedFloorPlans = 'cached_floor_plans';
   static const String tableCachedAccessPoints = 'cached_access_points';
+  static const String tableAppPreferences = 'app_preferences';
 
   // Singleton instance
   LocalDbHelper._internal();
@@ -147,6 +148,14 @@ class LocalDbHelper {
         bssid TEXT PRIMARY KEY,
         payload_json TEXT NOT NULL,
         updated_at INTEGER NOT NULL
+      )
+    ''');
+
+    // 4. Key-value app preferences (onboarding flag, dark mode)
+    await db.execute('''
+      CREATE TABLE $tableAppPreferences (
+        pref_key TEXT PRIMARY KEY,
+        pref_value TEXT NOT NULL
       )
     ''');
   }
@@ -315,6 +324,15 @@ class LocalDbHelper {
           bssid TEXT PRIMARY KEY,
           payload_json TEXT NOT NULL,
           updated_at INTEGER NOT NULL
+        )
+      ''');
+    }
+
+    if (oldVersion < 6) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS $tableAppPreferences (
+          pref_key TEXT PRIMARY KEY,
+          pref_value TEXT NOT NULL
         )
       ''');
     }
@@ -812,6 +830,40 @@ class LocalDbHelper {
     }
 
     return summaries;
+  }
+
+  // ---------------------------------------------------------------------------
+  // App Preferences (onboarding flag, theme mode)
+  // ---------------------------------------------------------------------------
+
+  Future<String?> getPreference(String key) async {
+    try {
+      final db = await database;
+      final rows = await db.query(
+        tableAppPreferences,
+        columns: ['pref_value'],
+        where: 'pref_key = ?',
+        whereArgs: [key],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      return rows.first['pref_value'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setPreference(String key, String value) async {
+    try {
+      final db = await database;
+      await db.insert(
+        tableAppPreferences,
+        {'pref_key': key, 'pref_value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {
+      // Ignore preference write errors gracefully (e.g., in unit tests without sqflite)
+    }
   }
 
   /// Close database connection.

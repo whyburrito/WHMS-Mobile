@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'screens/auth/auth_gate.dart';
 import 'services/sync_service.dart';
+import 'services/theme_controller.dart';
 
 /// WHMS-Mobile entry point.
 ///
@@ -18,6 +19,9 @@ Future<void> main() async {
     debugPrint('Firebase initialization warning: $e');
   }
 
+  // Load persisted light/dark preference before building the UI.
+  await ThemeController.instance.load();
+
   // Start the background sync service so it reacts to connectivity changes
   // and SQLite writes throughout the app lifecycle.
   await SyncService.instance.startListening();
@@ -32,14 +36,34 @@ class WhmsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'CIIT WHMS Mobile',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2563EB)),
-        useMaterial3: true,
-      ),
-      home: homeOverride ?? const AuthGate(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeController.instance.themeMode,
+      builder: (context, mode, _) {
+        return MaterialApp(
+          title: 'CIIT WHMS Mobile',
+          debugShowCheckedModeBanner: false,
+          themeMode: mode,
+          theme: ThemeData(
+            brightness: Brightness.light,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF2563EB),
+              brightness: Brightness.light,
+            ),
+            scaffoldBackgroundColor: AppColors.light.scaffoldBg,
+            useMaterial3: true,
+          ),
+          darkTheme: ThemeData(
+            brightness: Brightness.dark,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF3B82F6),
+              brightness: Brightness.dark,
+            ),
+            scaffoldBackgroundColor: AppColors.dark.scaffoldBg,
+            useMaterial3: true,
+          ),
+          home: homeOverride ?? const AuthGate(),
+        );
+      },
     );
   }
 }
