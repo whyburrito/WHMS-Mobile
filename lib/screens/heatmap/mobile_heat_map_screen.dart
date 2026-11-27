@@ -224,6 +224,13 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
         errorBuilder: unavailable,
       );
     }
+    if (floorPlan != null) {
+      return SvgPicture.asset(
+        floorPlan.bundledAssetPath,
+        fit: BoxFit.contain,
+        errorBuilder: unavailable,
+      );
+    }
     return null;
   }
 

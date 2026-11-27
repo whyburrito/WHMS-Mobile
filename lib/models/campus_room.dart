@@ -393,6 +393,9 @@ class CampusFloorPlan {
     return 'CIIT $trimmed';
   }
 
+  /// Bundled offline fallback SVG asset path for built-in campus floors.
+  String get bundledAssetPath => 'assets/floor-plans/$floorPlanId.svg';
+
   factory CampusFloorPlan.fromMap(
     Map<String, dynamic> map, {
     String? docId,
@@ -701,7 +704,7 @@ class CampusLayoutCatalog extends ChangeNotifier {
     ),
   ];
 
-  /// Built-in 7-floor CIIT Interweave room & hallway bounds (`1000 x 800` SVG grid).
+  /// Built-in 8-floor CIIT Interweave room & hallway bounds (`1000 x 800` SVG grid).
   static const List<CampusRoom> builtInRooms = [
     // 1st Floor (campus-building-fl1)
     CampusRoom(
@@ -711,10 +714,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl1',
       name: 'Garage',
       subtitle: 'Ground Floor Parking & Exterior Entry',
-      left: 180,
-      top: 140,
-      width: 290,
-      height: 630,
+      left: 187,
+      top: 86,
+      width: 287,
+      height: 683,
     ),
     CampusRoom(
       id: 'fl1-lobby',
@@ -724,9 +727,9 @@ class CampusLayoutCatalog extends ChangeNotifier {
       name: '1st Floor - Lobby',
       subtitle: 'Main Entrance & Security Concourse',
       left: 470,
-      top: 140,
+      top: 428,
       width: 350,
-      height: 630,
+      height: 340,
     ),
 
     // 2nd Floor (campus-building-fl2)
@@ -737,10 +740,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl2',
       name: '2nd Floor - Reception',
       subtitle: 'Front Desk & Waiting Lounge',
-      left: 470,
-      top: 450,
-      width: 350,
-      height: 320,
+      left: 329,
+      top: 426,
+      width: 343,
+      height: 180,
     ),
     CampusRoom(
       id: 'fl2-lib-right',
@@ -749,10 +752,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl2',
       name: '2nd Floor - Library Right Wing',
       subtitle: 'Main Reading & Study Area',
-      left: 535,
-      top: 140,
-      width: 285,
-      height: 310,
+      left: 180,
+      top: 93,
+      width: 640,
+      height: 334,
     ),
     CampusRoom(
       id: 'fl2-lib-cubicle',
@@ -761,10 +764,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl2',
       name: '2nd Floor - Library (Private Cubicle)',
       subtitle: 'Individual Focus Study Pods',
-      left: 180,
-      top: 450,
-      width: 290,
-      height: 320,
+      left: 181,
+      top: 427,
+      width: 148,
+      height: 178,
     ),
     CampusRoom(
       id: 'fl2-lib-left',
@@ -774,9 +777,9 @@ class CampusLayoutCatalog extends ChangeNotifier {
       name: '2nd Floor - Library Left Wing',
       subtitle: 'Archive & Quiet Study Wing',
       left: 180,
-      top: 140,
-      width: 290,
-      height: 310,
+      top: 606,
+      width: 640,
+      height: 163,
     ),
 
     // 3rd Floor (campus-building-fl3)
@@ -787,10 +790,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl3',
       name: '3rd Floor - Data Center and Bathroom Hallway',
       subtitle: 'Server Core & North Restroom Corridor',
-      left: 180,
-      top: 140,
-      width: 290,
-      height: 310,
+      left: 182,
+      top: 31,
+      width: 382,
+      height: 345,
       isCorridor: true,
     ),
     CampusRoom(
@@ -800,10 +803,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl3',
       name: '3rd Floor - Gaming Area',
       subtitle: 'Student Recreation & Esports Lounge',
-      left: 535,
-      top: 140,
-      width: 285,
-      height: 310,
+      left: 467,
+      top: 374,
+      width: 148,
+      height: 262,
     ),
     CampusRoom(
       id: 'fl3-meeting-hall',
@@ -812,10 +815,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl3',
       name: '3rd Floor - Meeting Rooms Hallway',
       subtitle: 'Conference & Collaboration Corridor',
-      left: 180,
-      top: 450,
+      left: 181,
+      top: 635,
       width: 640,
-      height: 320,
+      height: 135,
       isCorridor: true,
     ),
 
@@ -827,10 +830,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl4',
       name: 'Room 401',
       subtitle: 'Lecture Classroom 401',
-      left: 180,
-      top: 140,
-      width: 290,
-      height: 630,
+      left: 502,
+      top: 611,
+      width: 320,
+      height: 160,
     ),
     CampusRoom(
       id: 'fl4-room-402-403-hall',
@@ -839,10 +842,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl4',
       name: 'Room 402, 403 - Hallway',
       subtitle: 'Classrooms 402 & 403 Main Corridor',
-      left: 470,
-      top: 140,
-      width: 350,
-      height: 630,
+      left: 181,
+      top: 366,
+      width: 321,
+      height: 407,
       isCorridor: true,
     ),
 
@@ -867,9 +870,9 @@ class CampusLayoutCatalog extends ChangeNotifier {
       name: 'Room 503',
       subtitle: 'Computer Laboratory (Lower-Middle Left)',
       left: 180,
-      top: 410,
+      top: 450,
       width: 290,
-      height: 200,
+      height: 160,
     ),
     CampusRoom(
       id: 'fl5-room-504',
@@ -879,9 +882,9 @@ class CampusLayoutCatalog extends ChangeNotifier {
       name: 'Room 504',
       subtitle: 'Lecture Room (Upper-Middle Left)',
       left: 180,
-      top: 275,
+      top: 295,
       width: 290,
-      height: 135,
+      height: 155,
     ),
     CampusRoom(
       id: 'fl5-room-505-506-507',
@@ -928,10 +931,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl6',
       name: 'Room 604, 605, 606, 607',
       subtitle: 'Upper West & Upper-Right Labs 604–607',
-      left: 180,
-      top: 140,
-      width: 640,
-      height: 270,
+      left: 182,
+      top: 141,
+      width: 642,
+      height: 311,
     ),
 
     // 7th Floor (campus-building-fl7)
@@ -942,10 +945,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl7',
       name: '7th Floor - Right Side',
       subtitle: 'Gymnasium East Court',
-      left: 180,
-      top: 30,
-      width: 480,
-      height: 444,
+      left: 181,
+      top: 31,
+      width: 469,
+      height: 420,
     ),
     CampusRoom(
       id: 'fl7-facilities',
@@ -955,9 +958,9 @@ class CampusLayoutCatalog extends ChangeNotifier {
       name: '7th Floor - Facilities Department (left side)',
       subtitle: 'Campus Operations & Facilities Office',
       left: 180,
-      top: 474,
-      width: 640,
-      height: 296,
+      top: 450,
+      width: 641,
+      height: 321,
     ),
     CampusRoom(
       id: 'fl7-bathroom-side',
@@ -966,10 +969,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl7',
       name: '7th Floor - Bathroom Side',
       subtitle: 'East Shower & Restroom Wing',
-      left: 660,
-      top: 30,
-      width: 160,
-      height: 400,
+      left: 650,
+      top: 29,
+      width: 170,
+      height: 365,
     ),
 
     // 8th Floor / Bleachers (campus-building-fl8)
@@ -980,10 +983,10 @@ class CampusLayoutCatalog extends ChangeNotifier {
       floorPlanId: 'campus-building-fl8',
       name: 'Bleachers - Right Side',
       subtitle: '8th Floor East Spectator Seating Zone',
-      left: 688,
-      top: 112,
-      width: 132,
-      height: 332,
+      left: 599,
+      top: 31,
+      width: 222,
+      height: 448,
     ),
   ];
 
