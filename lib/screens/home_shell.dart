@@ -25,10 +25,9 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  static const String _prefKeyHasSeenOnboarding = 'has_seen_onboarding';
-
   int _selectedIndex = 0;
   CampusRoom? _activeTargetRoom;
+  int _autoScanRequestId = 0;
 
   @override
   void initState() {
@@ -41,17 +40,25 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _maybeShowFirstBootTutorial() async {
     final seen = await LocalDbHelper.instance.getPreference(
-      _prefKeyHasSeenOnboarding,
+      OnboardingGuideDialog.prefKeyHasSeenOnboarding,
     );
     if (!mounted || seen == '1') return;
-    await LocalDbHelper.instance.setPreference(_prefKeyHasSeenOnboarding, '1');
-    if (!mounted) return;
     await OnboardingGuideDialog.show(context);
+    final updated = await LocalDbHelper.instance.getPreference(
+      OnboardingGuideDialog.prefKeyHasSeenOnboarding,
+    );
+    if (updated == null) {
+      await LocalDbHelper.instance.setPreference(
+        OnboardingGuideDialog.prefKeyHasSeenOnboarding,
+        '1',
+      );
+    }
   }
 
   void _navigateToScanRoom(CampusRoom room) {
     setState(() {
       _activeTargetRoom = room;
+      _autoScanRequestId++;
       _selectedIndex = 1;
     });
   }
@@ -133,9 +140,10 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Quick Guide',
+            tooltip: 'Help for this screen',
             visualDensity: VisualDensity.compact,
-            onPressed: () => OnboardingGuideDialog.show(context),
+            onPressed: () =>
+                OnboardingGuideDialog.showForTab(context, _selectedIndex),
             icon: const Icon(Icons.help_outline, size: 20),
           ),
           IconButton(
@@ -179,7 +187,10 @@ class _HomeShellState extends State<HomeShell> {
             onScanRoomRequested: _navigateToScanRoom,
             onReportRoomRequested: _navigateToReportRoom,
           ),
-          TelemetrySessionScreen(initialRoom: _activeTargetRoom),
+          TelemetrySessionScreen(
+            initialRoom: _activeTargetRoom,
+            autoStartRequestId: _autoScanRequestId,
+          ),
           ManualReportScreen(initialRoom: _activeTargetRoom),
           const SyncStatusScreen(),
         ],
