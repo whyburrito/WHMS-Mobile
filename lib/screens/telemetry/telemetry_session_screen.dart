@@ -17,8 +17,13 @@ import '../../services/wifi_scanner_service.dart';
 ///    all detected access points sorted by strongest RSSI (`dBm`).
 class TelemetrySessionScreen extends StatefulWidget {
   final CampusRoom? initialRoom;
+  final int autoStartRequestId;
 
-  const TelemetrySessionScreen({super.key, this.initialRoom});
+  const TelemetrySessionScreen({
+    super.key,
+    this.initialRoom,
+    this.autoStartRequestId = 0,
+  });
 
   @override
   State<TelemetrySessionScreen> createState() => _TelemetrySessionScreenState();
@@ -34,6 +39,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
   RegisteredAccessPoint? _recognizedAp;
   bool _hasPermissions = false;
   bool _isQuickScanning = false;
+  int _lastHandledAutoStartId = 0;
   StreamSubscription<TelemetrySessionState>? _sessionSub;
 
   @override
@@ -53,6 +59,33 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
     CampusLayoutCatalog.instance.addListener(_onCatalogChanged);
     _sessionSub = _sessionManager.sessionStream.listen(_onSessionUpdate);
     _initScanner();
+    if (widget.autoStartRequestId > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleAutoStartIfNeeded();
+      });
+    }
+  }
+
+  Future<void> _handleAutoStartIfNeeded() async {
+    if (widget.autoStartRequestId <= 0 ||
+        widget.autoStartRequestId == _lastHandledAutoStartId) {
+      return;
+    }
+    _lastHandledAutoStartId = widget.autoStartRequestId;
+    final targetRoom = widget.initialRoom ?? _selectedRoom;
+    setState(() {
+      _selectedFloor = targetRoom.floor;
+      _selectedRoom = targetRoom;
+      _autoDetectLocation = false;
+    });
+    if (_sessionManager.currentState.isActive) {
+      _sessionManager.stopSession();
+    }
+    await _sessionManager.startSession(
+      room: targetRoom,
+      autoDetectRoom: false,
+    );
+    await _checkPermissions();
   }
 
   Future<void> _initScanner() async {
@@ -110,6 +143,12 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
         _selectedFloor = widget.initialRoom!.floor;
         _selectedRoom = widget.initialRoom!;
         _autoDetectLocation = false;
+      });
+    }
+    if (widget.autoStartRequestId > 0 &&
+        widget.autoStartRequestId != _lastHandledAutoStartId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleAutoStartIfNeeded();
       });
     }
   }

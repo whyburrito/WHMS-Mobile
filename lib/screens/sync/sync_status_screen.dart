@@ -294,7 +294,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                               ),
                             ),
                             Text(
-                              'BSSID: ${rec.bssid} • ${_formatTime(rec.timestamp)}',
+                              '${rec.locationSource == 'auto_ap' ? 'AUTO AP' : 'MANUAL'} • ${rec.bssid} • ${_formatTime(rec.timestamp)}',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontFamily: 'monospace',

@@ -151,6 +151,7 @@ class TelemetrySessionManager {
   Timer? _tickTimer;
   bool _isSampling = false;
   CampusRoom? _activeSessionRoom;
+  bool _activeSessionUsedAutoAp = false;
 
   final _stateController = StreamController<TelemetrySessionState>.broadcast();
   TelemetrySessionState _currentState = TelemetrySessionState.initial();
@@ -229,6 +230,7 @@ class TelemetrySessionManager {
     }
 
     _activeSessionRoom = targetRoom;
+    _activeSessionUsedAutoAp = autoDetectRoom && initialMatchedAp != null;
     final hasCustomCoords = latitude != null || longitude != null;
 
     _emit(
@@ -335,6 +337,7 @@ class TelemetrySessionManager {
       sessionId: 'quick-${_uuid.v4().substring(0, 8)}',
       userId: resolvedUserId,
       runSpeedProbe: true,
+      isQuickScan: true,
     );
 
     _syncService.syncNow();
@@ -351,6 +354,7 @@ class TelemetrySessionManager {
     required String sessionId,
     required String userId,
     required bool runSpeedProbe,
+    bool isQuickScan = false,
   }) async {
     if (_isSampling) return;
     _isSampling = true;
@@ -399,14 +403,48 @@ class TelemetrySessionManager {
       CampusRoom effectiveRoom = room;
       double effectiveX = x;
       double effectiveY = y;
+      bool usedAutoAp = !isQuickScan && _activeSessionUsedAutoAp;
       if (autoDetectRoom && matched != null && matched.room != null) {
         effectiveRoom = matched.room!;
         effectiveX = effectiveRoom.centerX;
         effectiveY = effectiveRoom.centerY;
-        _activeSessionRoom = effectiveRoom;
+        usedAutoAp = true;
+        if (!isQuickScan) {
+          _activeSessionRoom = effectiveRoom;
+          _activeSessionUsedAutoAp = true;
+        }
+      }
+      final String locationSource = usedAutoAp ? 'auto_ap' : 'manual';
+
+      // Only persist registered campus APs (falling back to connected or strongest AP
+      // in unmapped areas) so distant/random neighborhood SSIDs don't skew room averages.
+      final registeredOnly = sortedAps
+          .where(
+            (ap) =>
+                CampusLayoutCatalog.findAccessPointByBssid(ap.bssid) != null,
+          )
+          .toList();
+      final List<WifiScanResult> apsToPersist;
+      if (registeredOnly.isNotEmpty) {
+        apsToPersist = registeredOnly;
+      } else if (sortedAps.isNotEmpty) {
+        final connectedBssidNorm = connectedInfo?.bssid.trim().toLowerCase();
+        final connectedMatches = connectedBssidNorm != null &&
+                connectedBssidNorm.isNotEmpty
+            ? sortedAps
+                .where(
+                  (ap) => ap.bssid.trim().toLowerCase() == connectedBssidNorm,
+                )
+                .toList()
+            : <WifiScanResult>[];
+        apsToPersist = connectedMatches.isNotEmpty
+            ? connectedMatches
+            : sortedAps.take(1).toList();
+      } else {
+        apsToPersist = const <WifiScanResult>[];
       }
 
-      final List<WifiScanRecord> recordsToCache = sortedAps.map((ap) {
+      final List<WifiScanRecord> recordsToCache = apsToPersist.map((ap) {
         return WifiScanRecord(
           bssid: ap.bssid,
           ssid: ap.ssid,
@@ -426,6 +464,7 @@ class TelemetrySessionManager {
           longitude: effectiveX,
           sessionId: sessionId,
           userId: userId,
+          locationSource: locationSource,
           isSynced: false,
         );
       }).toList();
@@ -484,6 +523,7 @@ class TelemetrySessionManager {
     _sessionTimer?.cancel();
     _sessionTimer = null;
     _activeSessionRoom = null;
+    _activeSessionUsedAutoAp = false;
 
     _emit(
       _currentState.copyWith(

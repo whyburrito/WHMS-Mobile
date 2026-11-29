@@ -131,6 +131,7 @@ void main() {
       linkSpeedMbps: 433,
       downloadMbps: 36.4,
       latencyMs: 24,
+      locationSource: 'auto_ap',
     );
 
     final map = scan.toMap();
@@ -143,12 +144,14 @@ void main() {
     expect(roundTrip.linkSpeedMbps, 433);
     expect(roundTrip.downloadMbps, 36.4);
     expect(roundTrip.latencyMs, 24);
+    expect(roundTrip.locationSource, 'auto_ap');
 
     final firestoreMap = roundTrip.toFirestoreMap();
     expect(firestoreMap['campus'], 'CIIT Interweave');
     expect(firestoreMap['linkSpeedMbps'], 433);
     expect(firestoreMap['downloadMbps'], 36.4);
     expect(firestoreMap['latencyMs'], 24);
+    expect(firestoreMap['locationSource'], 'auto_ap');
 
     final report = ManualReport(
       campus: room.campus,

@@ -10,12 +10,23 @@ import '../../models/wifi_scan_record.dart';
 import '../../services/local_db_helper.dart';
 import '../../services/theme_controller.dart';
 
+enum HeatMapTimeWindow {
+  allTime('All Time', null),
+  last7Days('Last 7 Days', Duration(days: 7)),
+  last24Hours('Today (24h)', Duration(hours: 24));
+
+  final String label;
+  final Duration? maxAge;
+
+  const HeatMapTimeWindow(this.label, this.maxAge);
+}
+
 /// Mobile Heat Map Viewer & Interactive Room Inspector.
 ///
-/// Renders the campus floor plan layout using `flutter_map` (`CrsSimple`),
-/// shading each room according to either its RF Signal Strength (`dBm`) or
-/// active Internet Throughput (`Mbps`), merged from Firestore and local SQLite,
-/// plus live Access Point markers managed from `whms-web`.
+/// Renders the campus floor plan layout with per-room RF signal (`dBm`) and
+/// Internet speed (`Mbps`) heat overlays merged from Firestore (per-floor query)
+/// and local SQLite, keeping the legend (`ⓘ`) and room list (`Rooms`) tucked
+/// into on-demand sheets for an uncluttered, map-first layout.
 class MobileHeatMapScreen extends StatefulWidget {
   final ValueChanged<CampusRoom> onScanRoomRequested;
   final ValueChanged<CampusRoom> onReportRoomRequested;
@@ -33,6 +44,7 @@ class MobileHeatMapScreen extends StatefulWidget {
 class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
   String _selectedFloor = CampusLayoutCatalog.defaultRoom.floor;
   HeatMapMetricMode _metricMode = HeatMapMetricMode.signalDbm;
+  HeatMapTimeWindow _timeWindow = HeatMapTimeWindow.allTime;
   Map<String, RoomSignalSummary> _roomSummaries = {};
   bool _isLoading = true;
 
@@ -42,6 +54,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
   StreamSubscription<void>? _dbSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _telemetrySub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _reportsSub;
+  String? _subscribedFloorPlanId;
 
   // Simple cache for decoded floorPlan base64 images / SVG geometry
   String? _cachedFileUrlKey;
@@ -57,7 +70,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
     _dbSub = LocalDbHelper.instance.onDatabaseChanged.listen((_) {
       _refreshRoomSummaries();
     });
-    _subscribeToCloudData();
+    _subscribeToCloudDataForFloor(_selectedFloor);
     _refreshRoomSummaries();
   }
 
@@ -76,14 +89,26 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
     if (!floors.contains(_selectedFloor) && floors.isNotEmpty) {
       _selectedFloor = floors.first;
     }
+    _subscribeToCloudDataForFloor(_selectedFloor);
     _refreshRoomSummaries();
   }
 
-  void _subscribeToCloudData() {
+  void _subscribeToCloudDataForFloor(String floor) {
+    final floorPlanId =
+        CampusLayoutCatalog.floorPlanIdsByFloor[floor] ?? 'campus-building-fl5';
+    if (_subscribedFloorPlanId == floorPlanId && _telemetrySub != null) {
+      return;
+    }
+    _subscribedFloorPlanId = floorPlanId;
+    _telemetrySub?.cancel();
+    _reportsSub?.cancel();
+    _cloudTelemetry = [];
+    _cloudReports = [];
+
     try {
       _telemetrySub = FirebaseFirestore.instance
           .collection('telemetry')
-          .limit(500)
+          .where('floorPlanId', isEqualTo: floorPlanId)
           .snapshots()
           .listen(
             (snap) {
@@ -101,7 +126,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
 
       _reportsSub = FirebaseFirestore.instance
           .collection('manual_reports')
-          .limit(200)
+          .where('floorPlanId', isEqualTo: floorPlanId)
           .snapshots()
           .listen((snap) {
             _cloudReports = snap.docs
@@ -123,6 +148,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
       floor: safeFloor,
       cloudTelemetry: _cloudTelemetry,
       cloudReports: _cloudReports,
+      maxAge: _timeWindow.maxAge,
     );
     if (mounted) {
       setState(() {
@@ -387,13 +413,15 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         _ConditionPill(
-                          label: 'RF: ${signalCond.label}',
+                          label: 'Signal: ${signalCond.label}',
                           color: signalCond.color,
+                          onTap: _showLegendAndFilterSheet,
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 5),
                         _ConditionPill(
-                          label: 'NET: ${speedCond.label}',
+                          label: 'Speed: ${speedCond.label}',
                           color: speedCond.color,
+                          onTap: _showLegendAndFilterSheet,
                         ),
                       ],
                     ),
@@ -612,76 +640,334 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
     );
   }
 
-  Widget _buildLegendBar(AppColors c) {
-    if (_metricMode == HeatMapMetricMode.speedMbps) {
-      return Wrap(
-        spacing: 12,
-        runSpacing: 4,
-        alignment: WrapAlignment.center,
+  void _showLegendAndFilterSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.of(context).surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final c = AppColors.of(ctx);
+            return SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: c.borderStrong,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Icon(Icons.info_outline, size: 20, color: c.accent),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Color Legend & Time Window',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'HEAT MAP TIME WINDOW',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                        color: c.textHeadingMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: HeatMapTimeWindow.values.map((window) {
+                        final selected = _timeWindow == window;
+                        return ChoiceChip(
+                          label: Text(window.label),
+                          selected: selected,
+                          onSelected: (_) {
+                            setState(() {
+                              _timeWindow = window;
+                              _isLoading = true;
+                            });
+                            setSheetState(() {});
+                            _refreshRoomSummaries();
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'WI-FI SIGNAL STRENGTH (dBm)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                        color: c.textHeadingMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    for (final cond in SignalCondition.values)
+                      _legendEntryRow(
+                        c,
+                        color: cond.color,
+                        title: '${cond.label} (${cond.thresholdLabel})',
+                        subtitle: cond.reportSubtitle,
+                      ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'INTERNET SPEED (Mbps)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                        color: c.textHeadingMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    for (final cond in SpeedCondition.values)
+                      _legendEntryRow(
+                        c,
+                        color: cond.color,
+                        title: '${cond.label} (${cond.thresholdLabel})',
+                        subtitle: switch (cond) {
+                          SpeedCondition.fast => 'Smooth video, downloads & calls',
+                          SpeedCondition.moderate => 'Good for browsing & classes',
+                          SpeedCondition.slow => 'Buffering or congested',
+                          SpeedCondition.noThroughput =>
+                            'No usable internet access',
+                          SpeedCondition.noData =>
+                            'Speed not yet tested in this room',
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _legendEntryRow(
+    AppColors c, {
+    required Color color,
+    required String title,
+    required String subtitle,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
         children: [
-          for (final cond in [
-            SpeedCondition.fast,
-            SpeedCondition.moderate,
-            SpeedCondition.slow,
-            SpeedCondition.noThroughput,
-            SpeedCondition.noData,
-          ])
-            Row(
-              mainAxisSize: MainAxisSize.min,
+          Container(
+            width: 14,
+            height: 14,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: cond.color,
-                    borderRadius: BorderRadius.circular(3),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: c.textPrimary,
                   ),
                 ),
-                const SizedBox(width: 4),
                 Text(
-                  '${cond.label} (${cond.thresholdLabel})',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: c.textSecondary,
+                  subtitle,
+                  style: TextStyle(fontSize: 11, color: c.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showFloorRoomsSheet(List<CampusRoom> rooms) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.of(context).surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        final c = AppColors.of(ctx);
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 12),
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: c.borderStrong,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '$_selectedFloor Rooms (${rooms.length})',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        _timeWindow.label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: c.accentText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: c.border),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    itemCount: rooms.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: c.border),
+                    itemBuilder: (context, index) {
+                      final room = rooms[index];
+                      final summary =
+                          _roomSummaries[room.id] ??
+                          RoomSignalSummary(room: room);
+                      final activeColor = _activeColorForSummary(summary);
+                      final rssiPart = summary.averageRssi != null
+                          ? '${summary.averageRssi!.toStringAsFixed(0)} dBm'
+                          : 'No dBm';
+                      final speedPart = summary.averageDownloadMbps != null
+                          ? '${summary.averageDownloadMbps!.toStringAsFixed(1)} Mbps'
+                          : 'No Mbps';
+                      final pingPart = summary.averageLatencyMs != null
+                          ? ' (${summary.averageLatencyMs}ms)'
+                          : '';
+
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        leading: Container(
+                          width: 14,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: activeColor,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        title: Text(
+                          room.name,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          summary.telemetrySampleCount > 0
+                              ? '$rssiPart • $speedPart$pingPart • ${summary.telemetrySampleCount} scans'
+                              : '${room.subtitle} • ${summary.manualReportCount} reports',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: c.textMuted,
+                          ),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: activeColor.withValues(
+                                  alpha: c.isDark ? 0.22 : 0.15,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                _metricMode == HeatMapMetricMode.speedMbps
+                                    ? summary.speedCondition.label
+                                    : summary.condition.label,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right,
+                              size: 18,
+                              color: c.textMuted,
+                            ),
+                          ],
+                        ),
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          setState(() => _highlightedRoomId = room.id);
+                          _showRoomConditionsSheet(summary);
+                        },
+                      );
+                    },
                   ),
                 ),
               ],
             ),
-        ],
-      );
-    }
-
-    return Wrap(
-      spacing: 12,
-      runSpacing: 4,
-      alignment: WrapAlignment.center,
-      children: [
-        for (final cond in [
-          SignalCondition.strong,
-          SignalCondition.moderate,
-          SignalCondition.weak,
-          SignalCondition.deadZone,
-          SignalCondition.noData,
-        ])
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: cond.color,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                '${cond.label} (${cond.thresholdLabel})',
-                style: TextStyle(fontSize: 11, color: c.textSecondary),
-              ),
-            ],
           ),
-      ],
+        );
+      },
     );
   }
 
@@ -700,9 +986,9 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Top Floor Selector & Dual-Metric Layer Toggle (Overflow-Safe)
+        // Top Floor Selector & Dual-Metric Layer Toggle (Clean Map-First Header)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: c.surface,
             border: Border(bottom: BorderSide(color: c.border)),
@@ -746,6 +1032,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                           _highlightedRoomId = null;
                           _viewerController.value = Matrix4.identity();
                         });
+                        _subscribeToCloudDataForFloor(val);
                         _refreshRoomSummaries();
                       }
                     },
@@ -786,30 +1073,22 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
           ),
         ),
 
-        // Dynamic Legend Bar (Signal dBm or Speed Mbps)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          color: c.surfaceSubtle,
-          child: _buildLegendBar(c),
-        ),
-
-        // Interactive Floor Plan (real Firestore SVG + per-room heat tint)
+        // Expanded Interactive Map Canvas (Legend & Room List open on-demand)
         Expanded(
-          flex: 6,
           child: Stack(
             children: [
               Positioned.fill(
                 child: _buildFloorPlanCanvas(activeFloorPlan, rooms),
               ),
               Positioned(
-                top: 8,
-                left: 8,
+                top: 10,
+                left: 10,
                 child: Material(
                   color: c.surface,
                   shape: CircleBorder(side: BorderSide(color: c.border)),
-                  elevation: 2,
+                  elevation: 3,
                   child: IconButton(
-                    tooltip: 'Reset view',
+                    tooltip: 'Reset zoom',
                     visualDensity: VisualDensity.compact,
                     icon: Icon(
                       Icons.center_focus_strong,
@@ -821,125 +1100,116 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                   ),
                 ),
               ),
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Material(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  elevation: 3,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: _showLegendAndFilterSheet,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _timeWindow != HeatMapTimeWindow.allTime
+                              ? c.accent
+                              : c.border,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 16,
+                            color: c.accent,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            _timeWindow == HeatMapTimeWindow.allTime
+                                ? 'Legend'
+                                : 'Legend • ${_timeWindow.label}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               if (_isLoading)
                 const Positioned(
-                  top: 12,
-                  right: 12,
+                  top: 56,
+                  left: 18,
                   child: SizedBox(
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
-            ],
-          ),
-        ),
-
-        // Quick Room Cards Drawer below Map
-        Container(
-          decoration: BoxDecoration(
-            color: c.surface,
-            border: Border(top: BorderSide(color: c.border)),
-          ),
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-          child: Text(
-            'ROOMS ON THIS FLOOR (${rooms.length})',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
-              color: c.textMuted,
-            ),
-          ),
-        ),
-        Expanded(
-          flex: 4,
-          child: Container(
-            color: c.surface,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              itemCount: rooms.length,
-              separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
-              itemBuilder: (context, index) {
-                final room = rooms[index];
-                final summary =
-                    _roomSummaries[room.id] ?? RoomSignalSummary(room: room);
-                final activeColor = _activeColorForSummary(summary);
-                final rssiPart = summary.averageRssi != null
-                    ? '${summary.averageRssi!.toStringAsFixed(0)} dBm'
-                    : 'No dBm';
-                final speedPart = summary.averageDownloadMbps != null
-                    ? '${summary.averageDownloadMbps!.toStringAsFixed(1)} Mbps'
-                    : 'No Mbps';
-                final pingPart = summary.averageLatencyMs != null
-                    ? ' (${summary.averageLatencyMs}ms)'
-                    : '';
-
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 2,
-                  ),
-                  leading: Container(
-                    width: 14,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: activeColor,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  title: Text(
-                    room.name,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    summary.telemetrySampleCount > 0
-                        ? '$rssiPart • $speedPart$pingPart • ${summary.telemetrySampleCount} scans'
-                        : '${room.subtitle} • ${summary.manualReportCount} reports',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: c.textMuted,
-                    ),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
+              Positioned(
+                bottom: 14,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Material(
+                    color: c.surface,
+                    borderRadius: BorderRadius.circular(24),
+                    elevation: 4,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () => _showFloorRoomsSheet(rooms),
+                      child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: 16,
+                          vertical: 9,
                         ),
                         decoration: BoxDecoration(
-                          color: activeColor.withValues(alpha: c.isDark ? 0.22 : 0.15),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: c.borderStrong),
                         ),
-                        child: Text(
-                          _metricMode == HeatMapMetricMode.speedMbps
-                              ? summary.speedCondition.label
-                              : summary.condition.label,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: c.textPrimary,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.meeting_room_outlined,
+                              size: 17,
+                              color: c.accent,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              'Rooms (${rooms.length})',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.keyboard_arrow_up,
+                              size: 18,
+                              color: c.textMuted,
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.chevron_right,
-                        size: 18,
-                        color: c.textMuted,
-                      ),
-                    ],
+                    ),
                   ),
-                  onTap: () => _showRoomConditionsSheet(summary),
-                );
-              },
-            ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -1016,37 +1286,54 @@ class _RoomHeatPainter extends CustomPainter {
 class _ConditionPill extends StatelessWidget {
   final String label;
   final Color color;
+  final VoidCallback? onTap;
 
-  const _ConditionPill({required this.label, required this.color});
+  const _ConditionPill({
+    required this.label,
+    required this.color,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: c.isDark ? 0.22 : 0.16),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: c.textPrimary,
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: c.isDark ? 0.22 : 0.16),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
-          ),
-        ],
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: c.textPrimary,
+              ),
+            ),
+            if (onTap != null) ...[
+              const SizedBox(width: 4),
+              Icon(
+                Icons.info_outline,
+                size: 13,
+                color: c.textSecondary,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

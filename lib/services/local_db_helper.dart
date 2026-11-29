@@ -18,7 +18,7 @@ import '../models/manual_report.dart';
 /// - `cached_access_points`: latest registered APs from Firestore
 class LocalDbHelper {
   static const String _databaseName = 'whms_telemetry.db';
-  static const int _databaseVersion = 6;
+  static const int _databaseVersion = 7;
 
   static const String tableWifiScans = 'wifi_scans';
   static const String tableManualReports = 'manual_reports';
@@ -87,6 +87,7 @@ class LocalDbHelper {
         longitude REAL NOT NULL DEFAULT 677.5,
         session_id TEXT NOT NULL DEFAULT 'session',
         user_id TEXT NOT NULL DEFAULT 'anonymous',
+        location_source TEXT NOT NULL DEFAULT 'manual',
         is_synced INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -335,6 +336,15 @@ class LocalDbHelper {
           pref_value TEXT NOT NULL
         )
       ''');
+    }
+
+    if (oldVersion < 7) {
+      await _addColumnIfMissing(
+        db,
+        tableWifiScans,
+        'location_source',
+        "TEXT NOT NULL DEFAULT 'manual'",
+      );
     }
   }
 
@@ -686,9 +696,11 @@ class LocalDbHelper {
     required String floor,
     List<WifiScanRecord> cloudTelemetry = const [],
     List<ManualReport> cloudReports = const [],
+    Duration? maxAge,
   }) async {
     final floorPlanId = CampusLayoutCatalog.floorPlanIdsByFloor[floor];
     final rooms = CampusLayoutCatalog.roomsForFloor(floor);
+    final cutoff = maxAge != null ? DateTime.now().subtract(maxAge) : null;
     final localTelemetry = await getRecordsForFloor(
       floor,
       floorPlanId: floorPlanId,
@@ -702,6 +714,7 @@ class LocalDbHelper {
     final telemetryById = <String, WifiScanRecord>{};
     for (final rec in cloudTelemetry) {
       if (rec.room.trim().isEmpty && rec.floorPlanId.trim().isEmpty) continue;
+      if (cutoff != null && !rec.timestamp.isAfter(cutoff)) continue;
       final matchesPlan = floorPlanId != null
           ? rec.floorPlanId == floorPlanId
           : rec.floor == floor;
@@ -711,6 +724,7 @@ class LocalDbHelper {
     }
     for (final rec in localTelemetry) {
       if (rec.ssid == '<hidden>') continue;
+      if (cutoff != null && !rec.timestamp.isAfter(cutoff)) continue;
       if (floorPlanId != null &&
           rec.floorPlanId.isNotEmpty &&
           rec.floorPlanId != floorPlanId) {
@@ -722,6 +736,7 @@ class LocalDbHelper {
     final reportsById = <String, ManualReport>{};
     for (final rep in cloudReports) {
       if (rep.room.trim().isEmpty && rep.floorPlanId.trim().isEmpty) continue;
+      if (cutoff != null && !rep.timestamp.isAfter(cutoff)) continue;
       final matchesPlan = floorPlanId != null
           ? rep.floorPlanId == floorPlanId
           : rep.floor == floor;
@@ -730,6 +745,7 @@ class LocalDbHelper {
       }
     }
     for (final rep in localReports) {
+      if (cutoff != null && !rep.timestamp.isAfter(cutoff)) continue;
       reportsById[rep.recordId] = rep;
     }
 
