@@ -10,6 +10,7 @@ class OnboardingGuideDialog extends StatefulWidget {
   const OnboardingGuideDialog({super.key});
 
   static const String prefKeyHasSeenOnboarding = 'has_seen_onboarding';
+  static const String prefKeyHasSeenScanTour = 'has_seen_scan_tour';
 
   /// Opens the full 4-step spotlight walkthrough.
   static Future<void> show(BuildContext context) {
@@ -21,8 +22,12 @@ class OnboardingGuideDialog extends StatefulWidget {
     );
   }
 
-  /// Opens context-aware help tailored to the currently active bottom tab.
-  static Future<void> showForTab(BuildContext context, int tabIndex) {
+  /// Opens concise context-aware help tailored to the currently active bottom tab.
+  static Future<void> showForTab(
+    BuildContext context,
+    int tabIndex, {
+    VoidCallback? onReplayTour,
+  }) {
     final c = AppColors.of(context);
     final info = _tabHelpData(tabIndex);
 
@@ -37,7 +42,7 @@ class OnboardingGuideDialog extends StatefulWidget {
         final sc = AppColors.of(ctx);
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -52,16 +57,16 @@ class OnboardingGuideDialog extends StatefulWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(9),
                       decoration: BoxDecoration(
                         color: sc.accentSoftBg,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(info.icon, size: 22, color: sc.accent),
+                      child: Icon(info.icon, size: 20, color: sc.accent),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -80,7 +85,7 @@ class OnboardingGuideDialog extends StatefulWidget {
                           Text(
                             info.title,
                             style: TextStyle(
-                              fontSize: 18,
+                              fontSize: 17,
                               fontWeight: FontWeight.bold,
                               color: sc.textPrimary,
                             ),
@@ -90,7 +95,7 @@ class OnboardingGuideDialog extends StatefulWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -107,32 +112,29 @@ class OnboardingGuideDialog extends StatefulWidget {
                           children: [
                             Icon(
                               info.items[i].$1,
-                              size: 18,
+                              size: 17,
                               color: sc.accent,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    info.items[i].$2,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                      color: sc.textPrimary,
-                                    ),
+                              child: RichText(
+                                text: TextSpan(
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.35,
+                                    color: sc.textSecondary,
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    info.items[i].$3,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      height: 1.35,
-                                      color: sc.textMuted,
+                                  children: [
+                                    TextSpan(
+                                      text: '${info.items[i].$2}: ',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: sc.textPrimary,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                    TextSpan(text: info.items[i].$3),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
@@ -141,19 +143,23 @@ class OnboardingGuideDialog extends StatefulWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: () {
                           Navigator.of(ctx).pop();
-                          OnboardingGuideDialog.show(context);
+                          if (onReplayTour != null) {
+                            onReplayTour();
+                          } else {
+                            OnboardingGuideDialog.show(context);
+                          }
                         },
-                        icon: const Icon(Icons.slideshow_outlined, size: 18),
-                        label: const Text('Replay 4-Step Tour'),
+                        icon: const Icon(Icons.highlight_alt, size: 17),
+                        label: const Text('Replay Tour'),
                         style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
                         ),
                       ),
                     ),
@@ -163,7 +169,7 @@ class OnboardingGuideDialog extends StatefulWidget {
                         onPressed: () => Navigator.of(ctx).pop(),
                         style: FilledButton.styleFrom(
                           backgroundColor: sc.accent,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
                         ),
                         child: const Text('Got It'),
                       ),
@@ -182,84 +188,84 @@ class OnboardingGuideDialog extends StatefulWidget {
     switch (tabIndex) {
       case 1:
         return const _TabHelpInfo(
-          badge: 'HELP • WI-FI SCAN TAB',
-          title: 'How Scanning Works',
+          badge: 'WI-FI SCAN',
+          title: 'Scanning Options',
           icon: Icons.radar,
           items: [
             (
               Icons.auto_awesome,
-              'Auto AP On vs. Manual Room',
-              'Auto AP On detects which registered CIIT room you are in from nearby AP signals (tagged AUTO AP). Turn it off to pick a room manually for dead zones or hallways (tagged MANUAL).',
+              'Auto AP vs. Manual',
+              'Auto AP locks onto registered campus APs; turn it off to pick rooms or zones manually.',
             ),
             (
               Icons.timer_outlined,
-              'Start 30s Scan vs. Quick Scan',
-              '30s Scan runs continuous AP sampling plus a full speed & ping test. Quick Scan grabs a single instant reading when you are in a hurry.',
+              '30s vs. Quick Scan',
+              '30s runs continuous scans + speed test; Quick Scan grabs one instant reading.',
             ),
             (
               Icons.router_outlined,
-              'Registered Campus APs Only',
-              'The live list shows all nearby Wi-Fi signals, while saved heat map data keeps only registered campus BSSIDs so outside hotspots never skew room averages.',
+              'Registered AP Filter',
+              'Only registered campus APs save to the heat map.',
             ),
           ],
         );
       case 2:
         return const _TabHelpInfo(
-          badge: 'HELP • REPORT TAB',
-          title: 'Submitting Speed & Issue Reports',
+          badge: 'REPORT',
+          title: 'Reporting Issues',
           icon: Icons.rate_review_outlined,
           items: [
             (
               Icons.speed,
-              'Plain-Language Connection Ratings',
-              'Pick Fast / Smooth, Moderate / Usable, Slow / Laggy, or No Internet / Dead Zone based on how your connection actually feels in the room.',
+              'Connection Rating',
+              'Pick how fast the internet feels in your room (Fast to Dead Zone).',
             ),
             (
               Icons.offline_pin_outlined,
-              'Works Even Without Wi-Fi',
-              'Reports are stored on your device first and sync automatically to IT once internet connectivity returns.',
+              'Offline Safe',
+              'Saves on your device first and auto-syncs once back online.',
             ),
           ],
         );
       case 3:
         return const _TabHelpInfo(
-          badge: 'HELP • SYNC CACHE TAB',
-          title: 'Offline Storage & Auto-Sync',
+          badge: 'SYNC CACHE',
+          title: 'Offline Queue',
           icon: Icons.cloud_sync_outlined,
           items: [
             (
               Icons.cloud_done_outlined,
-              'Pending vs. Synced Records',
-              'Any scans or reports collected offline stay queued here as PENDING and upload automatically once you reconnect.',
+              'Pending vs. Synced',
+              'Offline scans and reports stay queued here until Wi-Fi reconnects.',
             ),
             (
               Icons.sync,
-              'AUTO AP vs. MANUAL Labels',
-              'Each saved scan shows whether its location came from Auto AP recognition or manual room selection.',
+              'AUTO AP / MANUAL',
+              'Shows whether each scan room came from Auto AP or manual selection.',
             ),
           ],
         );
       case 0:
       default:
         return const _TabHelpInfo(
-          badge: 'HELP • FLOOR MAP TAB',
-          title: 'Reading the Campus Heat Map',
+          badge: 'FLOOR MAP',
+          title: 'Using the Map',
           icon: Icons.map_outlined,
           items: [
             (
               Icons.swap_horiz,
-              'Signal (dBm) vs. Speed (Mbps)',
-              'Use the top switch to compare raw Wi-Fi signal strength against real measured internet download speed.',
+              'Signal / Speed',
+              'Compare Wi-Fi strength (dBm) with measured internet speed (Mbps).',
             ),
             (
               Icons.info_outline,
-              'Legend & Time Filter (ⓘ Button)',
-              'Tap the Legend button at the top-right of the map to see exact color thresholds or filter by All Time, Last 7 Days, or Today.',
+              'ⓘ Legend & Filter',
+              'Check color meanings or filter by All Time, 7 Days, or Today.',
             ),
             (
               Icons.touch_app_outlined,
-              'Inspect Rooms & 1-Tap Auto-Scan',
-              'Tap any room on the map (or tap Rooms at the bottom) to view Signal & Speed details, or tap Scan Room to start scanning immediately.',
+              'Tap Rooms',
+              'Pinch to zoom, tap any room for stats, or tap Scan Room to auto-start.',
             ),
           ],
         );

@@ -30,11 +30,19 @@ enum HeatMapTimeWindow {
 class MobileHeatMapScreen extends StatefulWidget {
   final ValueChanged<CampusRoom> onScanRoomRequested;
   final ValueChanged<CampusRoom> onReportRoomRequested;
+  final GlobalKey? floorDropdownKey;
+  final GlobalKey? metricToggleKey;
+  final GlobalKey? legendPillKey;
+  final GlobalKey? roomsPillKey;
 
   const MobileHeatMapScreen({
     super.key,
     required this.onScanRoomRequested,
     required this.onReportRoomRequested,
+    this.floorDropdownKey,
+    this.metricToggleKey,
+    this.legendPillKey,
+    this.roomsPillKey,
   });
 
   @override
@@ -1002,8 +1010,10 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
+                child: Container(
+                  key: widget.floorDropdownKey,
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
                     value: safeFloor,
                     isExpanded: true,
                     dropdownColor: c.surface,
@@ -1037,10 +1047,13 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                       }
                     },
                   ),
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
-              SegmentedButton<HeatMapMetricMode>(
+              Container(
+                key: widget.metricToggleKey,
+                child: SegmentedButton<HeatMapMetricMode>(
                 showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(
@@ -1067,6 +1080,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                   textStyle: WidgetStatePropertyAll(
                     TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                   ),
+                ),
                 ),
               ),
             ],
@@ -1104,6 +1118,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 top: 10,
                 right: 10,
                 child: Material(
+                  key: widget.legendPillKey,
                   color: c.surface,
                   borderRadius: BorderRadius.circular(20),
                   elevation: 3,
@@ -1164,6 +1179,7 @@ class _MobileHeatMapScreenState extends State<MobileHeatMapScreen> {
                 right: 0,
                 child: Center(
                   child: Material(
+                    key: widget.roomsPillKey,
                     color: c.surface,
                     borderRadius: BorderRadius.circular(24),
                     elevation: 4,
