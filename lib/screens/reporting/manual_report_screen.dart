@@ -5,6 +5,7 @@ import '../../models/manual_report.dart';
 import '../../services/auth_service.dart';
 import '../../services/local_db_helper.dart';
 import '../../services/sync_service.dart';
+import '../../services/theme_controller.dart';
 
 /// Manual Community Reporting Screen.
 ///
@@ -143,6 +144,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final floors = CampusLayoutCatalog.floors;
     final safeFloor = floors.contains(_selectedFloor)
         ? _selectedFloor
@@ -166,24 +168,24 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
       children: [
         Card(
           elevation: 0,
-          color: Colors.white,
+          color: c.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0xFFE2E8F0)),
+            side: BorderSide(color: c.border),
           ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Row(
+                Row(
                   children: [
                     Icon(
                       Icons.rate_review_outlined,
                       size: 18,
-                      color: Color(0xFF2563EB),
+                      color: c.accent,
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'SUBMIT ROOM WI-FI & SPEED REPORT',
@@ -193,16 +195,16 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.5,
-                          color: Color(0xFF475569),
+                          color: c.textHeadingMuted,
                         ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'Saved directly to your device first so you can report issues even in dead zones.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  style: TextStyle(fontSize: 12, color: c.textMuted),
                 ),
                 const SizedBox(height: 16),
 
@@ -273,13 +275,13 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                 ),
 
                 const SizedBox(height: 18),
-                const Text(
+                Text(
                   'PERCEIVED INTERNET SPEED & CONNECTION',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.5,
-                    color: Color(0xFF475569),
+                    color: c.textHeadingMuted,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -304,13 +306,11 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: selected
-                              ? cond.color.withValues(alpha: 0.18)
-                              : const Color(0xFFF8FAFC),
+                              ? cond.color.withValues(alpha: c.isDark ? 0.24 : 0.18)
+                              : c.surfaceCardInset,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: selected
-                                ? cond.color
-                                : const Color(0xFFCBD5E1),
+                            color: selected ? cond.color : c.borderStrong,
                             width: selected ? 2.0 : 1.0,
                           ),
                         ),
@@ -334,19 +334,19 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                                     cond.reportLabel,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
-                                      color: Color(0xFF0F172A),
+                                      color: c.textPrimary,
                                     ),
                                   ),
                                   Text(
                                     cond.reportSubtitle,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 10,
-                                      color: Color(0xFF64748B),
+                                      color: c.textMuted,
                                     ),
                                   ),
                                 ],
@@ -376,7 +376,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                 FilledButton.icon(
                   onPressed: _isSaving ? null : () => _submitReport(safeRoom),
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
+                    backgroundColor: c.accent,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   icon: _isSaving
@@ -404,11 +404,11 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
         const SizedBox(height: 20),
         Text(
           'RECENT LOCAL REPORTS (${_recentReports.length})',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.bold,
             letterSpacing: 0.5,
-            color: Color(0xFF475569),
+            color: c.textHeadingMuted,
           ),
         ),
         const SizedBox(height: 8),
@@ -416,14 +416,14 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: c.surface,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              border: Border.all(color: c.border),
             ),
-            child: const Text(
+            child: Text(
               'No manual community reports logged on this device yet.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+              style: TextStyle(fontSize: 13, color: c.textMuted),
             ),
           )
         else
@@ -433,9 +433,9 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                border: Border.all(color: c.border),
               ),
               child: Row(
                 children: [
@@ -454,10 +454,10 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                       children: [
                         Text(
                           '${rep.room} (${rep.floor}) • ${cond.reportLabel}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A),
+                            color: c.textPrimary,
                           ),
                         ),
                         if (rep.notes != null && rep.notes!.trim().isNotEmpty)
@@ -465,9 +465,9 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                             rep.notes!,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF475569),
+                              color: c.textHeadingMuted,
                             ),
                           ),
                       ],
@@ -479,9 +479,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: rep.isSynced
-                          ? const Color(0xFFDCFCE7)
-                          : const Color(0xFFFEF3C7),
+                      color: rep.isSynced ? c.successBg : c.warningBg,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -489,9 +487,7 @@ class _ManualReportScreenState extends State<ManualReportScreen> {
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
-                        color: rep.isSynced
-                            ? const Color(0xFF15803D)
-                            : const Color(0xFFB45309),
+                        color: rep.isSynced ? c.successText : c.warningText,
                       ),
                     ),
                   ),

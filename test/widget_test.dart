@@ -131,6 +131,7 @@ void main() {
       linkSpeedMbps: 433,
       downloadMbps: 36.4,
       latencyMs: 24,
+      locationSource: 'auto_ap',
     );
 
     final map = scan.toMap();
@@ -143,12 +144,25 @@ void main() {
     expect(roundTrip.linkSpeedMbps, 433);
     expect(roundTrip.downloadMbps, 36.4);
     expect(roundTrip.latencyMs, 24);
+    expect(roundTrip.locationSource, 'auto_ap');
 
     final firestoreMap = roundTrip.toFirestoreMap();
     expect(firestoreMap['campus'], 'CIIT Interweave');
     expect(firestoreMap['linkSpeedMbps'], 433);
     expect(firestoreMap['downloadMbps'], 36.4);
     expect(firestoreMap['latencyMs'], 24);
+    expect(firestoreMap['locationSource'], 'auto_ap');
+
+    final isoScan = WifiScanRecord.fromFirestore({
+      'bssid': 'b2:29:48:f9:9f:21',
+      'ssid': 'Student_CIIT',
+      'rssi': -60,
+      'timestampIso': '2026-11-22T08:47:00.000Z',
+      'floor': '5th Floor',
+      'room': 'Room 501, 502',
+      'floorPlanId': 'campus-building-fl5',
+    }, docId: 'scout-student-48');
+    expect(isoScan.timestamp.toUtc(), DateTime.utc(2026, 11, 22, 8, 47));
 
     final report = ManualReport(
       campus: room.campus,

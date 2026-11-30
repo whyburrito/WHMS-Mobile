@@ -32,6 +32,7 @@ class WifiScanRecord {
   final double longitude;
   final String sessionId;
   final String userId;
+  final String locationSource;
   final bool isSynced;
 
   WifiScanRecord({
@@ -55,6 +56,7 @@ class WifiScanRecord {
     this.longitude = 0.0,
     this.sessionId = 'manual-scan',
     this.userId = 'anonymous',
+    this.locationSource = 'manual',
     this.isSynced = false,
   })  : recordId = recordId ?? _uuid.v4(),
         x = x ?? longitude,
@@ -90,6 +92,7 @@ class WifiScanRecord {
       longitude: lng,
       sessionId: (map['session_id'] as String?) ?? 'session',
       userId: (map['user_id'] as String?) ?? 'anonymous',
+      locationSource: (map['location_source'] as String?) ?? 'manual',
       isSynced: ((map['is_synced'] as num?)?.toInt() ?? 0) == 1,
     );
   }
@@ -100,7 +103,7 @@ class WifiScanRecord {
     String? docId,
   }) {
     DateTime parsedTime = DateTime.now();
-    final rawTs = data['timestamp'];
+    final rawTs = data['timestamp'] ?? data['timestampIso'];
     if (rawTs is Timestamp) {
       parsedTime = rawTs.toDate();
     } else if (rawTs is String) {
@@ -138,6 +141,10 @@ class WifiScanRecord {
       longitude: xVal,
       sessionId: (data['sessionId'] as String?) ?? 'cloud',
       userId: (data['userId'] as String?) ?? 'anonymous',
+      locationSource:
+          (data['locationSource'] as String?) ??
+          (data['location_source'] as String?) ??
+          'manual',
       isSynced: true,
     );
   }
@@ -165,6 +172,7 @@ class WifiScanRecord {
       'longitude': longitude != 0.0 ? longitude : x,
       'session_id': sessionId,
       'user_id': userId,
+      'location_source': locationSource,
       'is_synced': isSynced ? 1 : 0,
     };
   }
@@ -193,6 +201,7 @@ class WifiScanRecord {
       'longitude': longitude != 0.0 ? longitude : x,
       'sessionId': sessionId,
       'userId': userId,
+      'locationSource': locationSource,
     };
   }
 
@@ -218,6 +227,7 @@ class WifiScanRecord {
     double? longitude,
     String? sessionId,
     String? userId,
+    String? locationSource,
     bool? isSynced,
   }) {
     return WifiScanRecord(
@@ -241,6 +251,7 @@ class WifiScanRecord {
       longitude: longitude ?? this.longitude,
       sessionId: sessionId ?? this.sessionId,
       userId: userId ?? this.userId,
+      locationSource: locationSource ?? this.locationSource,
       isSynced: isSynced ?? this.isSynced,
     );
   }

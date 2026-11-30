@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../models/campus_room.dart';
 import '../../services/telemetry_session_manager.dart';
+import '../../services/theme_controller.dart';
 import '../../services/wifi_scanner_service.dart';
 
 /// Automated Telemetry Session, Speed Test & Campus BSSID Scanner Screen.
@@ -16,8 +17,17 @@ import '../../services/wifi_scanner_service.dart';
 ///    all detected access points sorted by strongest RSSI (`dBm`).
 class TelemetrySessionScreen extends StatefulWidget {
   final CampusRoom? initialRoom;
+  final int autoStartRequestId;
+  final GlobalKey? autoApChipKey;
+  final GlobalKey? scanButtonsKey;
 
-  const TelemetrySessionScreen({super.key, this.initialRoom});
+  const TelemetrySessionScreen({
+    super.key,
+    this.initialRoom,
+    this.autoStartRequestId = 0,
+    this.autoApChipKey,
+    this.scanButtonsKey,
+  });
 
   @override
   State<TelemetrySessionScreen> createState() => _TelemetrySessionScreenState();
@@ -33,6 +43,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
   RegisteredAccessPoint? _recognizedAp;
   bool _hasPermissions = false;
   bool _isQuickScanning = false;
+  int _lastHandledAutoStartId = 0;
   StreamSubscription<TelemetrySessionState>? _sessionSub;
 
   @override
@@ -52,6 +63,33 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
     CampusLayoutCatalog.instance.addListener(_onCatalogChanged);
     _sessionSub = _sessionManager.sessionStream.listen(_onSessionUpdate);
     _initScanner();
+    if (widget.autoStartRequestId > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleAutoStartIfNeeded();
+      });
+    }
+  }
+
+  Future<void> _handleAutoStartIfNeeded() async {
+    if (widget.autoStartRequestId <= 0 ||
+        widget.autoStartRequestId == _lastHandledAutoStartId) {
+      return;
+    }
+    _lastHandledAutoStartId = widget.autoStartRequestId;
+    final targetRoom = widget.initialRoom ?? _selectedRoom;
+    setState(() {
+      _selectedFloor = targetRoom.floor;
+      _selectedRoom = targetRoom;
+      _autoDetectLocation = false;
+    });
+    if (_sessionManager.currentState.isActive) {
+      _sessionManager.stopSession();
+    }
+    await _sessionManager.startSession(
+      room: targetRoom,
+      autoDetectRoom: false,
+    );
+    await _checkPermissions();
   }
 
   Future<void> _initScanner() async {
@@ -109,6 +147,12 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
         _selectedFloor = widget.initialRoom!.floor;
         _selectedRoom = widget.initialRoom!;
         _autoDetectLocation = false;
+      });
+    }
+    if (widget.autoStartRequestId > 0 &&
+        widget.autoStartRequestId != _lastHandledAutoStartId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleAutoStartIfNeeded();
       });
     }
   }
@@ -175,6 +219,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final floors = CampusLayoutCatalog.floors;
     final safeFloor = floors.contains(_selectedFloor)
         ? _selectedFloor
@@ -207,23 +252,23 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                 margin: const EdgeInsets.only(bottom: 14),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
+                  color: c.warningBg,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: const Color(0xFFF59E0B)),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.location_on_outlined,
-                      color: Color(0xFFD97706),
+                      color: c.warningText,
                     ),
                     const SizedBox(width: 10),
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Android requires Fine Location & Wi-Fi permissions (with GPS turned ON) to read BSSID and RSSI.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFF92400E),
+                          color: c.warningBannerText,
                         ),
                       ),
                     ),
@@ -239,10 +284,10 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
             // 2. Target Room Selector Card (Auto-detect AP + Quick Room Override)
             Card(
               elevation: 0,
-              color: Colors.white,
+              color: c.surface,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: Color(0xFFE2E8F0)),
+                side: BorderSide(color: c.border),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -251,13 +296,13 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.meeting_room_outlined,
                           size: 18,
-                          color: Color(0xFF2563EB),
+                          color: c.accent,
                         ),
                         const SizedBox(width: 8),
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             '1. SURVEY LOCATION ON CAMPUS',
                             maxLines: 1,
@@ -266,12 +311,13 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 0.5,
-                              color: Color(0xFF475569),
+                              color: c.textHeadingMuted,
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         FilterChip(
+                          key: widget.autoApChipKey,
                           label: Text(
                             _autoDetectLocation ? 'Auto AP On' : 'Manual Room',
                             style: const TextStyle(
@@ -392,16 +438,16 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
+                          color: c.accentBannerBg,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFBFDBFE)),
+                          border: Border.all(color: c.accentBannerBorder),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.router_outlined,
                               size: 16,
-                              color: Color(0xFF1D4ED8),
+                              color: c.accentText,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -409,10 +455,10 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                                 _autoDetectLocation
                                     ? 'Recognized AP: ${activeApBanner.label} (${activeApBanner.floor})'
                                     : 'Nearest AP: ${activeApBanner.label} • Manual room override active',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1E40AF),
+                                  color: c.accentBannerText,
                                 ),
                               ),
                             ),
@@ -424,9 +470,9 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                         _autoDetectLocation
                             ? '${safeRoom.campus} • Auto-detect will lock onto the strongest registered AP when scanning'
                             : '${safeRoom.campus} • Recording to ${safeRoom.name} ($safeFloor)',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: Color(0xFF64748B),
+                          color: c.textMuted,
                         ),
                       ),
                   ],
@@ -439,13 +485,11 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
             // 3. Telemetry Session & Network Speed Test Card
             Card(
               elevation: 0,
-              color: Colors.white,
+              color: c.surface,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
                 side: BorderSide(
-                  color: isRunning
-                      ? const Color(0xFF2563EB)
-                      : const Color(0xFFE2E8F0),
+                  color: isRunning ? c.accent : c.border,
                   width: isRunning ? 1.5 : 1.0,
                 ),
               ),
@@ -456,13 +500,13 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.radar,
                           size: 18,
-                          color: Color(0xFF2563EB),
+                          color: c.accent,
                         ),
                         const SizedBox(width: 8),
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             '2. WI-FI & SPEED DIAGNOSTICS',
                             maxLines: 1,
@@ -471,7 +515,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 0.5,
-                              color: Color(0xFF475569),
+                              color: c.textHeadingMuted,
                             ),
                           ),
                         ),
@@ -483,8 +527,8 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: (isRunning || state.isTestingSpeed)
-                                ? const Color(0xFFDCFCE7)
-                                : const Color(0xFFF1F5F9),
+                                ? c.successBg
+                                : c.surfaceSubtle,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
@@ -495,8 +539,8 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
                               color: (isRunning || state.isTestingSpeed)
-                                  ? const Color(0xFF15803D)
-                                  : const Color(0xFF475569),
+                                  ? c.successText
+                                  : c.textHeadingMuted,
                             ),
                           ),
                         ),
@@ -508,8 +552,8 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                         value: progress,
                         minHeight: 8,
                         borderRadius: BorderRadius.circular(4),
-                        backgroundColor: const Color(0xFFE2E8F0),
-                        color: const Color(0xFF2563EB),
+                        backgroundColor: c.border,
+                        color: c.accent,
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -594,9 +638,9 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                       const SizedBox(height: 12),
                       Text(
                         state.statusMessage!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFF475569),
+                          color: c.textHeadingMuted,
                         ),
                       ),
                     ],
@@ -605,20 +649,21 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFEE2E2),
+                          color: c.dangerBg,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           state.errorMessage!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFFB91C1C),
+                            color: c.dangerText,
                           ),
                         ),
                       ),
                     ],
                     const SizedBox(height: 16),
                     Row(
+                      key: widget.scanButtonsKey,
                       children: [
                         Expanded(
                           flex: 3,
@@ -637,7 +682,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                             style: FilledButton.styleFrom(
                               backgroundColor: isRunning
                                   ? const Color(0xFFDC2626)
-                                  : const Color(0xFF2563EB),
+                                  : c.accent,
                               padding: const EdgeInsets.symmetric(vertical: 14),
                             ),
                             icon: Icon(
@@ -709,17 +754,17 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                     'DETECTED ACCESS POINTS (${state.latestScanResults.length})',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.5,
-                      color: Color(0xFF475569),
+                      color: c.textHeadingMuted,
                     ),
                   ),
                 ),
-                const Text(
+                Text(
                   'Sorted by Strongest RSSI',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                  style: TextStyle(fontSize: 11, color: c.textMuted),
                 ),
               ],
             ),
@@ -729,30 +774,30 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
               Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  border: Border.all(color: c.border),
                 ),
-                child: const Column(
+                child: Column(
                   children: [
                     Icon(
                       Icons.wifi_find_outlined,
                       size: 36,
-                      color: Color(0xFF94A3B8),
+                      color: c.textMuted,
                     ),
-                    SizedBox(height: 8),
+                    const SizedBox(height: 8),
                     Text(
                       'No scan results yet in this session.',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF334155),
+                        color: c.textSecondary,
                       ),
                     ),
-                    SizedBox(height: 4),
+                    const SizedBox(height: 4),
                     Text(
                       'Tap "Start 30s Scan" or "Quick Scan" to detect nearby access points, measure internet speed, and auto-match your room.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                      style: TextStyle(fontSize: 12, color: c.textMuted),
                     ),
                   ],
                 ),
@@ -770,12 +815,10 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: c.surface,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: isStrongest
-                          ? const Color(0xFF2563EB)
-                          : const Color(0xFFE2E8F0),
+                      color: isStrongest ? c.accent : c.border,
                       width: isStrongest ? 1.5 : 1.0,
                     ),
                   ),
@@ -790,17 +833,17 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFDBEAFE),
+                            color: c.accentSoftBg,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             'STRONGEST AP IN ${state.targetRoom.toUpperCase()}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFF1D4ED8),
+                              color: c.accentText,
                             ),
                           ),
                         ),
@@ -812,7 +855,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: cond.color.withValues(alpha: 0.16),
+                              color: cond.color.withValues(alpha: c.isDark ? 0.22 : 0.16),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: cond.color),
                             ),
@@ -820,17 +863,17 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                               children: [
                                 Text(
                                   '${ap.rssi}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
-                                    color: Color(0xFF0F172A),
+                                    color: c.textPrimary,
                                   ),
                                 ),
-                                const Text(
+                                Text(
                                   'dBm',
                                   style: TextStyle(
                                     fontSize: 10,
-                                    color: Color(0xFF475569),
+                                    color: c.textHeadingMuted,
                                   ),
                                 ),
                               ],
@@ -848,10 +891,10 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                                         ap.ssid.isEmpty ? '<hidden>' : ap.ssid,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 15,
                                           fontWeight: FontWeight.bold,
-                                          color: Color(0xFF0F172A),
+                                          color: c.textPrimary,
                                         ),
                                       ),
                                     ),
@@ -861,15 +904,15 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFF1F5F9),
+                                        color: c.surfaceSubtle,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
                                         _bandLabel(ap.frequency),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,
-                                          color: Color(0xFF475569),
+                                          color: c.textHeadingMuted,
                                         ),
                                       ),
                                     ),
@@ -881,10 +924,10 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                                     '${registeredAp.label} • ${registeredAp.room}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w600,
-                                      color: Color(0xFF2563EB),
+                                      color: c.accentText,
                                     ),
                                   ),
                                 ],
@@ -896,10 +939,10 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                                         'BSSID: ${ap.bssid}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12,
                                           fontFamily: 'monospace',
-                                          color: Color(0xFF334155),
+                                          color: c.textSecondary,
                                         ),
                                       ),
                                     ),
@@ -922,10 +965,10 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                                           ),
                                         );
                                       },
-                                      child: const Icon(
+                                      child: Icon(
                                         Icons.copy,
                                         size: 14,
-                                        color: Color(0xFF2563EB),
+                                        color: c.accent,
                                       ),
                                     ),
                                   ],
@@ -963,13 +1006,14 @@ class _SessionStatBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderCol = accentColor ?? const Color(0xFFE2E8F0);
+    final c = AppColors.of(context);
+    final borderCol = accentColor ?? c.border;
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: accentColor != null
-            ? accentColor!.withValues(alpha: 0.08)
-            : const Color(0xFFF8FAFC),
+            ? accentColor!.withValues(alpha: c.isDark ? 0.14 : 0.08)
+            : c.surfaceCardInset,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: borderCol),
       ),
@@ -978,16 +1022,16 @@ class _SessionStatBox extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 14, color: const Color(0xFF64748B)),
+              Icon(icon, size: 14, color: c.textMuted),
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
-                    color: Color(0xFF64748B),
+                    color: c.textMuted,
                   ),
                 ),
               ),
@@ -998,10 +1042,10 @@ class _SessionStatBox extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.bold,
-              color: Color(0xFF0F172A),
+              color: c.textPrimary,
             ),
           ),
           if (subtitle != null) ...[
@@ -1010,10 +1054,10 @@ class _SessionStatBox extends StatelessWidget {
               subtitle!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF475569),
+                color: c.textHeadingMuted,
               ),
             ),
           ],

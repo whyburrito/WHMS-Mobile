@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/wifi_scan_record.dart';
 import '../../services/local_db_helper.dart';
 import '../../services/sync_service.dart';
+import '../../services/theme_controller.dart';
 
 /// Offline Cache & Synchronization Status Screen.
 ///
@@ -52,6 +53,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return StreamBuilder<SyncStatusSnapshot>(
       stream: SyncService.instance.statusStream,
       initialData: SyncService.instance.currentStatus,
@@ -64,10 +66,10 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
             // 1. Connectivity & Sync Engine Header Card
             Card(
               elevation: 0,
-              color: Colors.white,
+              color: c.surface,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: Color(0xFFE2E8F0)),
+                side: BorderSide(color: c.border),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -77,15 +79,15 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Row(
                             children: [
                               Icon(
                                 Icons.cloud_sync_outlined,
                                 size: 20,
-                                color: Color(0xFF2563EB),
+                                color: c.accent,
                               ),
-                              SizedBox(width: 8),
+                              const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
                                   'OFFLINE SYNC STATUS',
@@ -95,7 +97,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     letterSpacing: 0.5,
-                                    color: Color(0xFF475569),
+                                    color: c.textHeadingMuted,
                                   ),
                                 ),
                               ),
@@ -108,9 +110,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: status.isOnline
-                                ? const Color(0xFFDCFCE7)
-                                : const Color(0xFFFEE2E2),
+                            color: status.isOnline ? c.successBg : c.dangerBg,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
@@ -120,8 +120,8 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                                 status.isOnline ? Icons.wifi : Icons.wifi_off,
                                 size: 13,
                                 color: status.isOnline
-                                    ? const Color(0xFF15803D)
-                                    : const Color(0xFFB91C1C),
+                                    ? c.successText
+                                    : c.dangerText,
                               ),
                               const SizedBox(width: 4),
                               Text(
@@ -130,8 +130,8 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                   color: status.isOnline
-                                      ? const Color(0xFF15803D)
-                                      : const Color(0xFFB91C1C),
+                                      ? c.successText
+                                      : c.dangerText,
                                 ),
                               ),
                             ],
@@ -172,9 +172,9 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             status.lastSyncedAt != null
                                 ? 'Last synced at ${_formatTime(status.lastSyncedAt!)} (${status.syncedThisSession} uploaded)'
                                 : 'Ready to upload when online',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF64748B),
+                              color: c.textMuted,
                             ),
                           ),
                         ),
@@ -190,9 +190,9 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                       const SizedBox(height: 8),
                       Text(
                         status.lastError!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFFB45309),
+                          color: c.warningText,
                         ),
                       ),
                     ],
@@ -202,7 +202,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           ? null
                           : () => SyncService.instance.syncNow(),
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
+                        backgroundColor: c.accent,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                       icon: const Icon(Icons.sync),
@@ -221,11 +221,11 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
             const SizedBox(height: 20),
             Text(
               'RECENT SAVED SCANS (${_recentScans.length})',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0.5,
-                color: Color(0xFF475569),
+                color: c.textHeadingMuted,
               ),
             ),
             const SizedBox(height: 8),
@@ -234,14 +234,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
               Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  border: Border.all(color: c.border),
                 ),
-                child: const Text(
+                child: Text(
                   'No scans saved yet. Run a scan in the Wi-Fi Scan tab to record signal and speed measurements.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                  style: TextStyle(fontSize: 13, color: c.textMuted),
                 ),
               )
             else
@@ -256,9 +256,9 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: c.surface,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: c.border),
                   ),
                   child: Row(
                     children: [
@@ -268,15 +268,15 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
+                          color: c.surfaceSubtle,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           '${rec.rssi} dBm',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A),
+                            color: c.textPrimary,
                           ),
                         ),
                       ),
@@ -287,18 +287,18 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           children: [
                             Text(
                               '${rec.room} (${rec.floor}) • ${rec.ssid}$speedLabel$pingLabel',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F172A),
+                                color: c.textPrimary,
                               ),
                             ),
                             Text(
-                              'BSSID: ${rec.bssid} • ${_formatTime(rec.timestamp)}',
-                              style: const TextStyle(
+                              '${rec.locationSource == 'auto_ap' ? 'AUTO AP' : 'MANUAL'} • ${rec.bssid} • ${_formatTime(rec.timestamp)}',
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontFamily: 'monospace',
-                                color: Color(0xFF64748B),
+                                color: c.textMuted,
                               ),
                             ),
                           ],
@@ -310,9 +310,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: rec.isSynced
-                              ? const Color(0xFFDCFCE7)
-                              : const Color(0xFFFEF3C7),
+                          color: rec.isSynced ? c.successBg : c.warningBg,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
@@ -320,9 +318,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: rec.isSynced
-                                ? const Color(0xFF15803D)
-                                : const Color(0xFFB45309),
+                            color: rec.isSynced ? c.successText : c.warningText,
                           ),
                         ),
                       ),
@@ -352,13 +348,14 @@ class _QueueStatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: highlight ? const Color(0xFFFFFBEB) : const Color(0xFFF8FAFC),
+        color: highlight ? c.warningBg : c.surfaceCardInset,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: highlight ? const Color(0xFFF59E0B) : const Color(0xFFE2E8F0),
+          color: highlight ? const Color(0xFFF59E0B) : c.border,
         ),
       ),
       child: Column(
@@ -366,25 +363,25 @@ class _QueueStatCard extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF475569),
+              color: c.textHeadingMuted,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             '$count',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.bold,
-              color: Color(0xFF0F172A),
+              color: c.textPrimary,
             ),
           ),
           const SizedBox(height: 2),
           Text(
             subtitle,
-            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+            style: TextStyle(fontSize: 11, color: c.textMuted),
           ),
         ],
       ),
