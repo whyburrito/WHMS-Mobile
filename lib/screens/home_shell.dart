@@ -10,6 +10,7 @@ import 'reporting/manual_report_screen.dart';
 import 'sync/sync_status_screen.dart';
 import 'telemetry/telemetry_session_screen.dart';
 import 'widgets/onboarding_guide_dialog.dart';
+import 'widgets/spotlight_tour_overlay.dart';
 
 /// Primary mobile application shell with bottom navigation across all four
 /// SRS §3.3.1 Mobile Application Interfaces:
@@ -25,9 +26,18 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
+  final GlobalKey _floorDropdownKey = GlobalKey();
+  final GlobalKey _metricToggleKey = GlobalKey();
+  final GlobalKey _legendPillKey = GlobalKey();
+  final GlobalKey _roomsPillKey = GlobalKey();
+  final GlobalKey _bottomNavKey = GlobalKey();
+  final GlobalKey _scanAutoApKey = GlobalKey();
+  final GlobalKey _scanButtonsKey = GlobalKey();
+
   int _selectedIndex = 0;
   CampusRoom? _activeTargetRoom;
   int _autoScanRequestId = 0;
+  bool _checkingScanTour = false;
 
   @override
   void initState() {
@@ -38,20 +48,102 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  List<SpotlightStep> _buildSpotlightSteps() {
+    return [
+      SpotlightStep(
+        targetKey: _floorDropdownKey,
+        title: 'Switch Floors',
+        body: 'Pick any of the 8 CIIT Interweave floors here.',
+      ),
+      SpotlightStep(
+        targetKey: _metricToggleKey,
+        title: 'Signal vs. Speed',
+        body: 'Compare raw Wi-Fi signal (dBm) with internet speed (Mbps).',
+      ),
+      SpotlightStep(
+        targetKey: _legendPillKey,
+        title: 'Legend & Time Filter',
+        body: 'Check color meanings or filter by Today / Last 7 Days.',
+      ),
+      SpotlightStep(
+        targetKey: _roomsPillKey,
+        title: 'Rooms List',
+        body: 'Tap any room or open this list to inspect stats and 1-tap scan.',
+      ),
+      SpotlightStep(
+        targetKey: _bottomNavKey,
+        title: 'Scan, Report & Sync',
+        body: 'Run scans, report slow rooms, or check offline queued items here.',
+      ),
+    ];
+  }
+
+  List<SpotlightStep> _buildScanSpotlightSteps() {
+    return [
+      SpotlightStep(
+        targetKey: _scanAutoApKey,
+        title: 'Auto AP vs. Manual Room',
+        body:
+            'Auto AP detects your room from registered campus APs. Turn it off to pick a room or zone manually.',
+      ),
+      SpotlightStep(
+        targetKey: _scanButtonsKey,
+        title: '30s Scan vs. Quick Scan',
+        body:
+            '30s Scan logs continuous Wi-Fi + download speed. Quick Scan grabs a single instant reading.',
+      ),
+    ];
+  }
+
+  Future<void> _launchSpotlightTour() async {
+    if (!mounted) return;
+    if (_selectedIndex != 0) {
+      setState(() => _selectedIndex = 0);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    if (!mounted) return;
+    await SpotlightTourOverlay.show(
+      context,
+      steps: _buildSpotlightSteps(),
+    );
+  }
+
+  Future<void> _launchScanSpotlightTour() async {
+    if (!mounted) return;
+    if (_selectedIndex != 1) {
+      setState(() => _selectedIndex = 1);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    if (!mounted) return;
+    await SpotlightTourOverlay.show(
+      context,
+      steps: _buildScanSpotlightSteps(),
+      prefKey: OnboardingGuideDialog.prefKeyHasSeenScanTour,
+      dontShowLabel: "Don't show again",
+    );
+  }
+
   Future<void> _maybeShowFirstBootTutorial() async {
     final seen = await LocalDbHelper.instance.getPreference(
       OnboardingGuideDialog.prefKeyHasSeenOnboarding,
     );
     if (!mounted || seen == '1') return;
-    await OnboardingGuideDialog.show(context);
-    final updated = await LocalDbHelper.instance.getPreference(
-      OnboardingGuideDialog.prefKeyHasSeenOnboarding,
-    );
-    if (updated == null) {
-      await LocalDbHelper.instance.setPreference(
-        OnboardingGuideDialog.prefKeyHasSeenOnboarding,
-        '1',
+    await _launchSpotlightTour();
+  }
+
+  Future<void> _maybeShowScanTutorial() async {
+    if (_checkingScanTour) return;
+    _checkingScanTour = true;
+    try {
+      final seen = await LocalDbHelper.instance.getPreference(
+        OnboardingGuideDialog.prefKeyHasSeenScanTour,
       );
+      if (!mounted || seen == '1' || _selectedIndex != 1) return;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (!mounted || _selectedIndex != 1) return;
+      await _launchScanSpotlightTour();
+    } finally {
+      _checkingScanTour = false;
     }
   }
 
@@ -78,25 +170,34 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       backgroundColor: c.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: c.surface,
+        backgroundColor: c.headerBg,
         surfaceTintColor: Colors.transparent,
-        foregroundColor: c.textPrimary,
+        foregroundColor: Colors.white,
         elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: c.border),
-        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Text(
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(
+                    Icons.wifi_tethering,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text(
                   'CIIT WHMS',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
-                    color: c.textPrimary,
+                    color: Colors.white,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -106,11 +207,7 @@ class _HomeShellState extends State<HomeShell> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: auth.isAdmin
-                        ? c.successBg
-                        : (auth.isOfflineFieldMode
-                              ? c.warningBg
-                              : c.accentSoftBg),
+                    color: Colors.white.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -119,14 +216,10 @@ class _HomeShellState extends State<HomeShell> {
                         : (auth.isOfflineFieldMode
                               ? 'OFFLINE FIELD'
                               : auth.userRole.toUpperCase()),
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
-                      color: auth.isAdmin
-                          ? c.successText
-                          : (auth.isOfflineFieldMode
-                                ? c.warningText
-                                : c.accentText),
+                      color: Colors.white,
                     ),
                   ),
                 ),
@@ -134,7 +227,10 @@ class _HomeShellState extends State<HomeShell> {
             ),
             Text(
               auth.userEmail,
-              style: TextStyle(fontSize: 11, color: c.textMuted),
+              style: TextStyle(
+                fontSize: 11,
+                color: Colors.white.withValues(alpha: 0.85),
+              ),
             ),
           ],
         ),
@@ -142,9 +238,14 @@ class _HomeShellState extends State<HomeShell> {
           IconButton(
             tooltip: 'Help for this screen',
             visualDensity: VisualDensity.compact,
-            onPressed: () =>
-                OnboardingGuideDialog.showForTab(context, _selectedIndex),
-            icon: const Icon(Icons.help_outline, size: 20),
+            onPressed: () => OnboardingGuideDialog.showForTab(
+              context,
+              _selectedIndex,
+              onReplayTour: _selectedIndex == 1
+                  ? _launchScanSpotlightTour
+                  : _launchSpotlightTour,
+            ),
+            icon: const Icon(Icons.help_outline, size: 20, color: Colors.white),
           ),
           IconButton(
             tooltip: c.isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
@@ -153,6 +254,7 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(
               c.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
               size: 20,
+              color: Colors.white,
             ),
           ),
           StreamBuilder<SyncStatusSnapshot>(
@@ -167,7 +269,11 @@ class _HomeShellState extends State<HomeShell> {
                 icon: Badge(
                   isLabelVisible: pending > 0,
                   label: Text('$pending'),
-                  child: const Icon(Icons.cloud_queue, size: 21),
+                  child: const Icon(
+                    Icons.cloud_queue,
+                    size: 21,
+                    color: Colors.white,
+                  ),
                 ),
               );
             },
@@ -176,7 +282,7 @@ class _HomeShellState extends State<HomeShell> {
             tooltip: 'Sign Out',
             visualDensity: VisualDensity.compact,
             onPressed: () => AuthService.instance.signOut(),
-            icon: const Icon(Icons.logout, size: 20),
+            icon: const Icon(Icons.logout, size: 20, color: Colors.white),
           ),
         ],
       ),
@@ -184,45 +290,62 @@ class _HomeShellState extends State<HomeShell> {
         index: _selectedIndex,
         children: [
           MobileHeatMapScreen(
+            floorDropdownKey: _floorDropdownKey,
+            metricToggleKey: _metricToggleKey,
+            legendPillKey: _legendPillKey,
+            roomsPillKey: _roomsPillKey,
             onScanRoomRequested: _navigateToScanRoom,
             onReportRoomRequested: _navigateToReportRoom,
           ),
           TelemetrySessionScreen(
             initialRoom: _activeTargetRoom,
             autoStartRequestId: _autoScanRequestId,
+            autoApChipKey: _scanAutoApKey,
+            scanButtonsKey: _scanButtonsKey,
           ),
           ManualReportScreen(initialRoom: _activeTargetRoom),
           const SyncStatusScreen(),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-        backgroundColor: c.surface,
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: c.accentSoftBg,
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.map_outlined),
-            selectedIcon: Icon(Icons.map, color: c.accent),
-            label: 'Floor Map',
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.radar_outlined),
-            selectedIcon: Icon(Icons.radar, color: c.accent),
-            label: 'Wi-Fi Scan',
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.rate_review_outlined),
-            selectedIcon: Icon(Icons.rate_review, color: c.accent),
-            label: 'Report',
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.cloud_sync_outlined),
-            selectedIcon: Icon(Icons.cloud_sync, color: c.accent),
-            label: 'Sync Cache',
-          ),
-        ],
+      bottomNavigationBar: Container(
+        key: _bottomNavKey,
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: c.border)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: (idx) {
+            setState(() => _selectedIndex = idx);
+            if (idx == 1) {
+              _maybeShowScanTutorial();
+            }
+          },
+          backgroundColor: c.surface,
+          surfaceTintColor: Colors.transparent,
+          indicatorColor: c.accentSoftBg,
+          destinations: [
+            NavigationDestination(
+              icon: const Icon(Icons.map_outlined),
+              selectedIcon: Icon(Icons.map, color: c.accent),
+              label: 'Floor Map',
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.radar_outlined),
+              selectedIcon: Icon(Icons.radar, color: c.accent),
+              label: 'Wi-Fi Scan',
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.rate_review_outlined),
+              selectedIcon: Icon(Icons.rate_review, color: c.accent),
+              label: 'Report',
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.cloud_sync_outlined),
+              selectedIcon: Icon(Icons.cloud_sync, color: c.accent),
+              label: 'Sync Cache',
+            ),
+          ],
+        ),
       ),
     );
   }

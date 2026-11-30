@@ -103,7 +103,7 @@ class WifiScanRecord {
     String? docId,
   }) {
     DateTime parsedTime = DateTime.now();
-    final rawTs = data['timestamp'];
+    final rawTs = data['timestamp'] ?? data['timestampIso'];
     if (rawTs is Timestamp) {
       parsedTime = rawTs.toDate();
     } else if (rawTs is String) {

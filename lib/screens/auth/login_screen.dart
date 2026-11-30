@@ -82,32 +82,40 @@ class _LoginScreenState extends State<LoginScreen> {
                     builder: (context, _) {
                       final errorMsg = AuthService.instance.errorMessage;
                       return Card(
-                        elevation: 0,
+                        elevation: 2,
+                        clipBehavior: Clip.antiAlias,
+                        shadowColor: Colors.black.withValues(alpha: 0.08),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(18),
                           side: BorderSide(color: c.border),
                         ),
                         color: c.surface,
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Form(
-                            key: _formKey,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 18,
+                                ),
+                                color: c.headerBg,
+                                child: Row(
                                   children: [
                                     Container(
                                       padding: const EdgeInsets.all(10),
                                       decoration: BoxDecoration(
-                                        color: c.accentSoftBg,
+                                        color: Colors.white.withValues(
+                                          alpha: 0.18,
+                                        ),
                                         borderRadius: BorderRadius.circular(12),
                                       ),
-                                      child: Icon(
+                                      child: const Icon(
                                         Icons.wifi_tethering,
-                                        color: c.accent,
-                                        size: 28,
+                                        color: Colors.white,
+                                        size: 26,
                                       ),
                                     ),
                                     const SizedBox(width: 12),
@@ -116,19 +124,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text(
+                                          const Text(
                                             'CIIT WHMS Mobile',
                                             style: TextStyle(
-                                              fontSize: 20,
+                                              fontSize: 19,
                                               fontWeight: FontWeight.bold,
-                                              color: c.textPrimary,
+                                              color: Colors.white,
                                             ),
                                           ),
                                           Text(
                                             'Wi-Fi Heat Map & Telemetry Client',
                                             style: TextStyle(
-                                              fontSize: 13,
-                                              color: c.textMuted,
+                                              fontSize: 12,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.85,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -136,141 +146,155 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 24),
-                                Text(
-                                  _isRegisterMode
-                                      ? 'Create Surveyor Account'
-                                      : 'Sign In to Your Account',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                TextFormField(
-                                  controller: _emailController,
-                                  keyboardType: TextInputType.emailAddress,
-                                  decoration: const InputDecoration(
-                                    labelText: 'CIIT Email Address',
-                                    hintText: 'student@ciit.edu.ph',
-                                    prefixIcon: Icon(Icons.email_outlined),
-                                    border: OutlineInputBorder(),
-                                  ),
-                                  validator: (val) {
-                                    if (val == null || val.trim().isEmpty) {
-                                      return 'Please enter your email';
-                                    }
-                                    if (!val.contains('@')) {
-                                      return 'Enter a valid email address';
-                                    }
-                                    return null;
-                                  },
-                                ),
-                                const SizedBox(height: 14),
-                                TextFormField(
-                                  controller: _passwordController,
-                                  obscureText: true,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Password',
-                                    prefixIcon: Icon(Icons.lock_outline),
-                                    border: OutlineInputBorder(),
-                                  ),
-                                  validator: (val) {
-                                    if (val == null || val.length < 6) {
-                                      return 'Password must be at least 6 characters';
-                                    }
-                                    return null;
-                                  },
-                                ),
-                                if (errorMsg != null) ...[
-                                  const SizedBox(height: 14),
-                                  Container(
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: c.dangerBg,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      errorMsg,
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(22),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      _isRegisterMode
+                                          ? 'Create Surveyor Account'
+                                          : 'Sign In to Your Account',
                                       style: TextStyle(
-                                        color: c.dangerText,
-                                        fontSize: 13,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                        color: c.textPrimary,
                                       ),
                                     ),
-                                  ),
-                                ],
-                                const SizedBox(height: 20),
-                                FilledButton(
-                                  onPressed: _isSubmitting ? null : _submitForm,
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: c.accent,
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 14,
+                                    const SizedBox(height: 16),
+                                    TextFormField(
+                                      controller: _emailController,
+                                      keyboardType: TextInputType.emailAddress,
+                                      decoration: const InputDecoration(
+                                        labelText: 'CIIT Email Address',
+                                        hintText: 'student@ciit.edu.ph',
+                                        prefixIcon: Icon(Icons.email_outlined),
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      validator: (val) {
+                                        if (val == null || val.trim().isEmpty) {
+                                          return 'Please enter your email';
+                                        }
+                                        if (!val.contains('@')) {
+                                          return 'Enter a valid email address';
+                                        }
+                                        return null;
+                                      },
                                     ),
-                                  ),
-                                  child: _isSubmitting
-                                      ? const SizedBox(
-                                          height: 20,
-                                          width: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : Text(
-                                          _isRegisterMode
-                                              ? 'Register & Continue'
-                                              : 'Sign In',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w600,
+                                    const SizedBox(height: 14),
+                                    TextFormField(
+                                      controller: _passwordController,
+                                      obscureText: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Password',
+                                        prefixIcon: Icon(Icons.lock_outline),
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      validator: (val) {
+                                        if (val == null || val.length < 6) {
+                                          return 'Password must be at least 6 characters';
+                                        }
+                                        return null;
+                                      },
+                                    ),
+                                    if (errorMsg != null) ...[
+                                      const SizedBox(height: 14),
+                                      Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: c.dangerBg,
+                                          borderRadius: BorderRadius.circular(
+                                            8,
                                           ),
                                         ),
-                                ),
-                                const SizedBox(height: 8),
-                                TextButton(
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : () {
-                                          setState(() {
-                                            _isRegisterMode = !_isRegisterMode;
-                                          });
-                                        },
-                                  child: Text(
-                                    _isRegisterMode
-                                        ? 'Already have an account? Sign In'
-                                        : 'Need an account? Register here',
-                                  ),
-                                ),
-                                const Divider(height: 24),
-                                OutlinedButton.icon(
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : () {
-                                          AuthService.instance
-                                              .enterOfflineFieldMode();
-                                        },
-                                  icon: const Icon(Icons.wifi_off_outlined),
-                                  label: const Text(
-                                    'Continue in Offline Field Surveyor Mode',
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 12,
+                                        child: Text(
+                                          errorMsg,
+                                          style: TextStyle(
+                                            color: c.dangerText,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 20),
+                                    FilledButton(
+                                      onPressed: _isSubmitting
+                                          ? null
+                                          : _submitForm,
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: c.accent,
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 14,
+                                        ),
+                                      ),
+                                      child: _isSubmitting
+                                          ? const SizedBox(
+                                              height: 20,
+                                              width: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Text(
+                                              _isRegisterMode
+                                                  ? 'Register & Continue'
+                                                  : 'Sign In',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
                                     ),
-                                  ),
+                                    const SizedBox(height: 8),
+                                    TextButton(
+                                      onPressed: _isSubmitting
+                                          ? null
+                                          : () {
+                                              setState(() {
+                                                _isRegisterMode =
+                                                    !_isRegisterMode;
+                                              });
+                                            },
+                                      child: Text(
+                                        _isRegisterMode
+                                            ? 'Already have an account? Sign In'
+                                            : 'Need an account? Register here',
+                                      ),
+                                    ),
+                                    const Divider(height: 24),
+                                    OutlinedButton.icon(
+                                      onPressed: _isSubmitting
+                                          ? null
+                                          : () {
+                                              AuthService.instance
+                                                  .enterOfflineFieldMode();
+                                            },
+                                      icon: const Icon(Icons.wifi_off_outlined),
+                                      label: const Text(
+                                        'Continue in Offline Field Surveyor Mode',
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Offline Field Mode saves all scans and reports to your device first and syncs automatically once internet is available.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: c.textMuted,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Offline Field Mode saves all scans and reports to your device first and syncs automatically once internet is available.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: c.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       );

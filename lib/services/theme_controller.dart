@@ -42,6 +42,7 @@ class AppColors {
   final Color surfaceCardInset;
   final Color border;
   final Color borderStrong;
+  final Color headerBg;
   final Color textPrimary;
   final Color textSecondary;
   final Color textHeadingMuted;
@@ -68,6 +69,7 @@ class AppColors {
     required this.surfaceCardInset,
     required this.border,
     required this.borderStrong,
+    required this.headerBg,
     required this.textPrimary,
     required this.textSecondary,
     required this.textHeadingMuted,
@@ -95,6 +97,7 @@ class AppColors {
     surfaceCardInset: Color(0xFFF4F8FD),
     border: Color(0xFFD6E1EE),
     borderStrong: Color(0xFFB8C7DC),
+    headerBg: Color(0xFF1E3A8A),
     textPrimary: Color(0xFF0F172A),
     textSecondary: Color(0xFF1E293B),
     textHeadingMuted: Color(0xFF1E40AF),
@@ -122,6 +125,7 @@ class AppColors {
     surfaceCardInset: Color(0xFF152238),
     border: Color(0xFF263956),
     borderStrong: Color(0xFF364E73),
+    headerBg: Color(0xFF0F1D3A),
     textPrimary: Color(0xFFF1F5F9),
     textSecondary: Color(0xFFDCE6F4),
     textHeadingMuted: Color(0xFF93C5FD),

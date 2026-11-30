@@ -18,11 +18,15 @@ import '../../services/wifi_scanner_service.dart';
 class TelemetrySessionScreen extends StatefulWidget {
   final CampusRoom? initialRoom;
   final int autoStartRequestId;
+  final GlobalKey? autoApChipKey;
+  final GlobalKey? scanButtonsKey;
 
   const TelemetrySessionScreen({
     super.key,
     this.initialRoom,
     this.autoStartRequestId = 0,
+    this.autoApChipKey,
+    this.scanButtonsKey,
   });
 
   @override
@@ -313,6 +317,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                         ),
                         const SizedBox(width: 8),
                         FilterChip(
+                          key: widget.autoApChipKey,
                           label: Text(
                             _autoDetectLocation ? 'Auto AP On' : 'Manual Room',
                             style: const TextStyle(
@@ -658,6 +663,7 @@ class _TelemetrySessionScreenState extends State<TelemetrySessionScreen> {
                     ],
                     const SizedBox(height: 16),
                     Row(
+                      key: widget.scanButtonsKey,
                       children: [
                         Expanded(
                           flex: 3,

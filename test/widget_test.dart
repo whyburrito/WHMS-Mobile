@@ -153,6 +153,17 @@ void main() {
     expect(firestoreMap['latencyMs'], 24);
     expect(firestoreMap['locationSource'], 'auto_ap');
 
+    final isoScan = WifiScanRecord.fromFirestore({
+      'bssid': 'b2:29:48:f9:9f:21',
+      'ssid': 'Student_CIIT',
+      'rssi': -60,
+      'timestampIso': '2026-11-22T08:47:00.000Z',
+      'floor': '5th Floor',
+      'room': 'Room 501, 502',
+      'floorPlanId': 'campus-building-fl5',
+    }, docId: 'scout-student-48');
+    expect(isoScan.timestamp.toUtc(), DateTime.utc(2026, 11, 22, 8, 47));
+
     final report = ManualReport(
       campus: room.campus,
       floor: room.floor,
